@@ -165,6 +165,7 @@ func (h *handler) handleItems(w http.ResponseWriter, r *http.Request) {
 	userID := request.UserID(r)
 	builder := h.store.NewEntryQueryBuilder(userID).WithLimit(50)
 
+	selectsNoItem := false
 	switch {
 	case request.HasQueryParam(r, "since_id"):
 		if sinceID := request.QueryInt64Param(r, "since_id", 0); sinceID > 0 {
@@ -177,23 +178,24 @@ func (h *handler) handleItems(w http.ResponseWriter, r *http.Request) {
 		}
 		builder = builder.WithSorting("id", "DESC")
 	case request.HasQueryParam(r, "with_ids"):
-		if csvItemIDs := request.QueryStringParam(r, "with_ids", ""); csvItemIDs != "" {
-			var itemIDs []int64
-			for strItemID := range strings.SplitSeq(csvItemIDs, ",") {
-				itemID, _ := strconv.ParseInt(strings.TrimSpace(strItemID), 10, 64)
-				itemIDs = append(itemIDs, itemID)
-			}
-			builder = builder.WithEntryIDs(itemIDs...)
+		// A with_ids list without valid IDs selects no item, rather than every item.
+		itemIDs := parseItemIDs(request.QueryStringParam(r, "with_ids", ""))
+		if len(itemIDs) == 0 {
+			selectsNoItem = true
 		}
+		builder = builder.WithEntryIDs(itemIDs...)
 		builder = builder.WithSorting("id", "ASC")
 	default:
 		builder = builder.WithSorting("id", "ASC")
 	}
 
-	entries, err := builder.GetEntries()
-	if err != nil {
-		response.JSONServerError(w, r, err)
-		return
+	var entries model.Entries
+	var err error
+	if !selectsNoItem {
+		if entries, err = builder.GetEntries(); err != nil {
+			response.JSONServerError(w, r, err)
+			return
+		}
 	}
 
 	var result itemsResponse
@@ -254,6 +256,8 @@ func (h *handler) handleWriteItems(w http.ResponseWriter, r *http.Request) {
 	userID := request.UserID(r)
 	entryID := request.FormInt64Value(r, "id")
 	if entryID <= 0 {
+		// Fever has no error response: an invalid item ID changes nothing.
+		response.JSON(w, r, newBaseResponse())
 		return
 	}
 
@@ -299,6 +303,8 @@ func (h *handler) handleWriteItems(w http.ResponseWriter, r *http.Request) {
 func (h *handler) handleWriteFeeds(w http.ResponseWriter, r *http.Request) {
 	feedID := request.FormInt64Value(r, "id")
 	if feedID <= 0 {
+		// Fever has no error response: an invalid feed ID changes nothing.
+		response.JSON(w, r, newBaseResponse())
 		return
 	}
 
@@ -314,12 +320,14 @@ func (h *handler) handleWriteFeeds(w http.ResponseWriter, r *http.Request) {
 // handleWriteGroups handles mark=group&as=read&id=N&before=UNIX; group 0 ("Kindling") is everything.
 func (h *handler) handleWriteGroups(w http.ResponseWriter, r *http.Request) {
 	userID := request.UserID(r)
-	groupID := request.FormInt64Value(r, "id")
-	if groupID < 0 {
+	// Group 0 marks every item as read, so it must be requested explicitly:
+	// a missing or invalid group ID changes nothing, as Fever has no error response.
+	groupID, err := strconv.ParseInt(r.FormValue("id"), 10, 64)
+	if err != nil || groupID < 0 {
+		response.JSON(w, r, newBaseResponse())
 		return
 	}
 
-	var err error
 	before := request.FormInt64Value(r, "before")
 	switch {
 	case groupID == 0 && before <= 0:
@@ -335,6 +343,18 @@ func (h *handler) handleWriteGroups(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.JSON(w, r, newBaseResponse())
+}
+
+// parseItemIDs returns the positive IDs of a comma-separated list, skipping the other values.
+func parseItemIDs(list string) []int64 {
+	var itemIDs []int64
+	for value := range strings.SplitSeq(list, ",") {
+		itemID, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err == nil && itemID > 0 {
+			itemIDs = append(itemIDs, itemID)
+		}
+	}
+	return itemIDs
 }
 
 func buildFeedGroups(feeds model.Feeds) []feedsGroups {

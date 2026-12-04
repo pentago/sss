@@ -75,7 +75,6 @@ func SendEntry(entry *model.Entry, userIntegrations *model.Integration) {
 			webhookURL = userIntegrations.WebhookURL
 		}
 
-		log = log.With(slog.String("webhook_url", webhookURL))
 		log.Debug("Sending entry to Webhook")
 
 		webhookClient := webhook.NewClient(webhookURL, userIntegrations.WebhookSecret)
@@ -116,7 +115,6 @@ func PushEntries(feed *model.Feed, entries model.Entries, userIntegrations *mode
 			webhookURL = userIntegrations.WebhookURL
 		}
 
-		log = log.With(slog.String("webhook_url", webhookURL))
 		log.Debug("Sending new entries to Webhook")
 
 		webhookClient := webhook.NewClient(webhookURL, userIntegrations.WebhookSecret)

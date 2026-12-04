@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"encoding/hex"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -167,10 +169,21 @@ func TestAPIKeys(t *testing.T) {
 	if u, err := s.UserByAPIKey("nope"); err != nil || u != nil {
 		t.Fatal("UserByAPIKey with unknown token", u, err)
 	}
+	// Only the digest is stored: the digest itself must not authenticate, and listing never returns the token.
+	var stored []byte
+	if err := s.db.QueryRow(`SELECT token_hash FROM api_keys WHERE id=$1`, key.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(stored, crypto.HashToken(key.Token)) {
+		t.Fatal("expected the SHA-256 digest of the token to be stored")
+	}
+	if u, err := s.UserByAPIKey(hex.EncodeToString(stored)); err != nil || u != nil {
+		t.Fatal("the stored digest authenticated", u, err)
+	}
 	if err := s.SetAPIKeyUsedTimestamp(user.ID, key.Token); err != nil {
 		t.Fatal(err)
 	}
-	if keys, err := s.APIKeys(user.ID); err != nil || len(keys) != 1 || keys[0].LastUsedAt == nil {
+	if keys, err := s.APIKeys(user.ID); err != nil || len(keys) != 1 || keys[0].LastUsedAt == nil || keys[0].Token != "" {
 		t.Fatal("APIKeys", keys, err)
 	}
 	if err := s.DeleteAPIKey(user.ID, key.ID); err != nil {
@@ -369,13 +382,52 @@ func TestEntryQueryBuilder(t *testing.T) {
 		t.Fatal("WithoutContent returned content")
 	}
 
-	code, err := s.EntryShareCode(user.ID, e2.ID)
-	if err != nil || code == "" {
-		t.Fatal(code, err)
+	if _, err := s.db.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, e2.ID); err != nil {
+		t.Fatal(err)
 	}
-	if again, _ := s.EntryShareCode(user.ID, e2.ID); again != code {
-		t.Fatal("share code changed")
+	code, created, err := s.EntryShareCode(user.ID, e2.ID)
+	if err != nil || code == "" || !created {
+		t.Fatal(code, created, err)
 	}
+	if again, created, err := s.EntryShareCode(user.ID, e2.ID); err != nil || again != code || created {
+		t.Fatal("share code changed", again, created, err)
+	}
+	// Sharing and unsharing touch changed_at, but only when the share code actually changes.
+	changedAt := func() (at int64) {
+		t.Helper()
+		if err := s.db.QueryRow(`SELECT changed_at FROM entries WHERE id = $1`, e2.ID).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	if changedAt() <= 1000 {
+		t.Fatal("sharing must update changed_at")
+	}
+	if _, err := s.db.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, e2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.EntryShareCode(user.ID, e2.ID); err != nil || changedAt() != 1000 {
+		t.Fatal("sharing an already shared entry must keep changed_at", err)
+	}
+	if _, _, err := s.EntryShareCode(user.ID+1, e2.ID); !errors.Is(err, ErrEntryNotFound) {
+		t.Fatal("sharing another user's entry:", err)
+	}
+	if err := s.UnshareEntry(user.ID+1, e2.ID); !errors.Is(err, ErrEntryNotFound) {
+		t.Fatal("unsharing another user's entry:", err)
+	}
+	if err := s.UnshareEntry(user.ID, e1.ID); err != nil || changedAt() != 1000 {
+		t.Fatal("unsharing an unshared entry", err)
+	}
+	if shared, err := s.NewAnonymousQueryBuilder().WithShareCode(code).GetEntry(); err != nil || shared == nil || shared.ID != e2.ID {
+		t.Fatal("anonymous share lookup", shared, err)
+	}
+	if err := s.UnshareEntry(user.ID, e2.ID); err != nil || changedAt() <= 1000 {
+		t.Fatal("unsharing must update changed_at", err)
+	}
+	if shared, err := s.NewAnonymousQueryBuilder().WithShareCode(code).GetEntry(); err != nil || shared != nil {
+		t.Fatal("unshared entry still found", shared, err)
+	}
+	code, _, _ = s.EntryShareCode(user.ID, e2.ID)
 	if shared, err := s.NewAnonymousQueryBuilder().WithShareCode(code).GetEntry(); err != nil || shared == nil || shared.ID != e2.ID {
 		t.Fatal("anonymous share lookup", shared, err)
 	}
@@ -578,7 +630,7 @@ func TestIntegrations(t *testing.T) {
 	}
 
 	topic := int64(42)
-	integration.FeverEnabled, integration.FeverUsername, integration.FeverToken = true, "fever", "ABCDEF"
+	integration.FeverEnabled, integration.FeverUsername, integration.FeverTokenHash = true, "fever", crypto.HashToken("abcdef")
 	integration.GoogleReaderEnabled, integration.GoogleReaderUsername = true, "reader"
 	integration.GoogleReaderPassword = mustHash(t, "gr-pass")
 	integration.TelegramBotTopicID = &topic
@@ -594,11 +646,26 @@ func TestIntegrations(t *testing.T) {
 	if !s.HasSaveEntry(user.ID) || s.HasSaveEntry(other.ID) {
 		t.Fatal("HasSaveEntry")
 	}
-	if u, err := s.UserByFeverToken("abcdef"); err != nil || u == nil || u.ID != user.ID || u.Timezone != "UTC" {
-		t.Fatal("UserByFeverToken", u, err)
+	for _, token := range []string{"abcdef", "ABCDEF"} {
+		if u, err := s.UserByFeverToken(token); err != nil || u == nil || u.ID != user.ID || u.Timezone != "UTC" {
+			t.Fatal("UserByFeverToken", token, u, err)
+		}
+	}
+	if got.FeverTokenHash == nil || !slices.Equal(got.FeverTokenHash, crypto.HashToken("abcdef")) {
+		t.Fatal("the Fever digest was not kept by UpdateIntegration")
+	}
+	if u, err := s.UserByFeverToken(hex.EncodeToString(got.FeverTokenHash)); err != nil || u != nil {
+		t.Fatal("the stored Fever digest authenticated", u, err)
 	}
 	if u, err := s.UserByFeverToken("other"); err != nil || u != nil {
 		t.Fatal("UserByFeverToken unknown", u, err)
+	}
+	got.FeverEnabled, got.FeverTokenHash = false, nil
+	if err := s.UpdateIntegration(got); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := s.UserByFeverToken("abcdef"); err != nil || u != nil {
+		t.Fatal("UserByFeverToken after disabling Fever", u, err)
 	}
 	if !s.HasDuplicateFeverUsername(other.ID, "fever") || s.HasDuplicateFeverUsername(user.ID, "fever") {
 		t.Fatal("HasDuplicateFeverUsername")

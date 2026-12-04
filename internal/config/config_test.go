@@ -89,6 +89,9 @@ func TestDefaults(t *testing.T) {
 	if o.CleanupArchiveReadInterval != 60*24*time.Hour || o.PollingFrequency != time.Hour || o.HTTPClientTimeout != 20*time.Second {
 		t.Errorf("durations: %v %v %v", o.CleanupArchiveReadInterval, o.PollingFrequency, o.HTTPClientTimeout)
 	}
+	if o.HTTPServerMaxBodySize != 15*1024*1024 {
+		t.Errorf("server max body size: %d", o.HTTPServerMaxBodySize)
+	}
 	if o.HTTPClientMaxBodySize != 15*1024*1024 {
 		t.Errorf("max body size: %d", o.HTTPClientMaxBodySize)
 	}

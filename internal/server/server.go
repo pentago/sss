@@ -54,7 +54,7 @@ func NewHandler(store *storage.Storage, pool *worker.Pool) http.Handler {
 	if config.Opts.MaintenanceMode {
 		appHandler = maintenance(app)
 	}
-	appHandler = recovery(middleware(appHandler))
+	appHandler = recovery(middleware(http.MaxBytesHandler(appHandler, config.Opts.HTTPServerMaxBodySize)))
 
 	root := http.NewServeMux()
 	// Probes ignore BasePath, as upstream.
@@ -77,7 +77,8 @@ func liveness(w http.ResponseWriter, _ *http.Request) {
 func readinessProbe(store *storage.Storage) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		if err := store.Ping(); err != nil {
-			http.Error(w, fmt.Sprintf("Database Connection Error: %q", err), http.StatusServiceUnavailable)
+			slog.Error("Readiness probe failed: unable to reach the database", slog.Any("error", err))
+			http.Error(w, "Database Connection Error", http.StatusServiceUnavailable)
 			return
 		}
 		w.Write([]byte("OK"))
@@ -113,7 +114,7 @@ func middleware(next http.Handler) http.Handler {
 				slog.String("client_ip", clientIP),
 				slog.Group("request",
 					slog.String("method", r.Method),
-					slog.String("uri", r.RequestURI),
+					slog.String("uri", r.URL.Path),
 					slog.String("protocol", r.Proto),
 					slog.Duration("execution_time", time.Since(start)),
 				),

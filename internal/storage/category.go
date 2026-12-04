@@ -14,6 +14,9 @@ import (
 // ErrNoCategory is returned when a user does not have any category.
 var ErrNoCategory = errors.New("storage: no category found")
 
+// ErrLastCategory is returned when removing categories would leave a user without any category.
+var ErrLastCategory = errors.New("storage: at least 1 category must remain after deletion")
+
 // AnotherCategoryExists checks if another category exists with the same title.
 func (s *Storage) AnotherCategoryExists(userID, categoryID int64, title string) bool {
 	var result bool
@@ -196,7 +199,7 @@ func (s *Storage) RemoveAndReplaceCategoriesByName(userID int64, titles []string
 		return rollback(tx, fmt.Errorf("storage: unable to retrieve category count: %w", err))
 	}
 	if count < 1 {
-		return rollback(tx, errors.New("storage: at least 1 category must remain after deletion"))
+		return rollback(tx, ErrLastCategory)
 	}
 
 	// sss: prefer Uncategorized, like FirstCategory.

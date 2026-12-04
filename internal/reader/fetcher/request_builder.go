@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -185,20 +184,18 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 	proxyDialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}
 
 	// httpproxy rather than http.ProxyFromEnvironment, which caches the environment.
-	envProxyFunc := httpproxy.FromEnvironment().ProxyFunc()
-	trusted := &trustedProxyAddresses{}
-	// A per-feed proxy is user-controlled, so it is not a trusted hop.
-	if r.feedProxyURL == "" {
-		trusted.add(proxyURL)
+	routing := &proxyRoutingTransport{selectProxy: httpproxy.FromEnvironment().ProxyFunc(), trustProxy: true}
+	if proxyURL != nil {
+		routing.selectProxy = func(*url.URL) (*url.URL, error) { return proxyURL, nil }
+		// A per-feed proxy is user-controlled, so it is not a trusted hop.
+		routing.trustProxy = r.feedProxyURL == ""
 	}
 
 	transport := &http.Transport{
+		// A request without a route is sent directly, through the guarded dialer.
 		Proxy: func(req *http.Request) (*url.URL, error) {
-			u, err := envProxyFunc(req.URL)
-			if err == nil {
-				trusted.add(u)
-			}
-			return u, err
+			route, _ := req.Context().Value(proxyRouteContextKey{}).(proxyRoute)
+			return route.proxyURL, route.err
 		},
 		ForceAttemptHTTP2: true,
 		MaxIdleConns:      50,
@@ -218,9 +215,11 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 			}
 			return nil
 		}
-		// Explicitly configured proxies are a trusted hop.
+		// The proxy selected for a request is a trusted hop for that request only;
+		// a direct request, including a redirect to the proxy's own address, is checked.
 		transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if trusted.contains(normalizeDialAddress(addr)) {
+			route, _ := ctx.Value(proxyRouteContextKey{}).(proxyRoute)
+			if route.trustedDialAddress != "" && route.trustedDialAddress == normalizeDialAddress(addr) {
 				return proxyDialer.DialContext(ctx, network, addr)
 			}
 			return dialer.DialContext(ctx, network, addr)
@@ -241,11 +240,8 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 		transport.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	}
 
-	if proxyURL != nil {
-		transport.Proxy = http.ProxyURL(proxyURL)
-	}
-
-	client := &http.Client{Timeout: r.clientTimeout, Transport: transport}
+	routing.transport = transport
+	client := &http.Client{Timeout: r.clientTimeout, Transport: routing}
 	if r.withoutRedirects {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
@@ -268,7 +264,8 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 	}
 	req.Header.Set("Connection", "close")
 
-	return client.Do(req)
+	response, err := client.Do(req)
+	return response, urllib.RedactURLInError(err)
 }
 
 // isSameSite reports whether host and siteHost are equal or share a registrable domain.
@@ -323,29 +320,29 @@ func normalizeProxyDialAddress(proxyURL *url.URL) string {
 	return net.JoinHostPort(strings.ToLower(proxyURL.Hostname()), port)
 }
 
-// trustedProxyAddresses holds dial addresses of the proxies used for a request
-// (redirects may pick a different environment proxy).
-type trustedProxyAddresses struct {
-	mu        sync.Mutex
-	addresses []string
+type proxyRouteContextKey struct{}
+
+// proxyRoute is the proxy selected for a single request of a redirect chain.
+type proxyRoute struct {
+	proxyURL           *url.URL
+	trustedDialAddress string
+	err                error
 }
 
-func (p *trustedProxyAddresses) add(proxyURL *url.URL) {
-	address := normalizeProxyDialAddress(proxyURL)
-	if address == "" {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !slices.Contains(p.addresses, address) {
-		p.addresses = append(p.addresses, address)
-	}
+// proxyRoutingTransport selects the proxy of each request and records it in the request context.
+type proxyRoutingTransport struct {
+	transport   *http.Transport
+	selectProxy func(*url.URL) (*url.URL, error)
+	trustProxy  bool
 }
 
-func (p *trustedProxyAddresses) contains(address string) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return slices.Contains(p.addresses, address)
+func (t *proxyRoutingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proxyURL, err := t.selectProxy(req.URL)
+	route := proxyRoute{proxyURL: proxyURL, err: err}
+	if err == nil && t.trustProxy {
+		route.trustedDialAddress = normalizeProxyDialAddress(proxyURL)
+	}
+	return t.transport.RoundTrip(req.WithContext(context.WithValue(req.Context(), proxyRouteContextKey{}, route)))
 }
 
 // ForFeed returns a request builder with the feed's HTTP settings: user agent

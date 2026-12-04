@@ -76,7 +76,7 @@ func TestFetchYouTubeWatchTimeInBulk(t *testing.T) {
 	setYouTubeConfig(t, "YOUTUBE_API_KEY=secret")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if q.Get("key") != "secret" || q.Get("id") != "a,b" || q.Get("part") != "contentDetails" {
+		if r.Header.Get("X-Goog-Api-Key") != "secret" || q.Has("key") || q.Get("id") != "a,b" || q.Get("part") != "contentDetails" {
 			t.Errorf("unexpected query %q", r.URL.RawQuery)
 		}
 		w.Write([]byte(`{"items":[{"id":"a","contentDetails":{"duration":"PT1H2M"}},{"id":"b","contentDetails":{"duration":"bad"}}]}`))

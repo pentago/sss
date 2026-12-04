@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"sss/internal/config"
+	"sss/internal/crypto"
 	"sss/internal/database"
 	"sss/internal/model"
 	"sss/internal/storage"
@@ -40,7 +41,7 @@ func TestFever(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	integ.FeverEnabled, integ.FeverUsername, integ.FeverToken = true, "alice", "abc123"
+	integ.FeverEnabled, integ.FeverUsername, integ.FeverTokenHash = true, "alice", crypto.HashToken("abc123")
 	if err := store.UpdateIntegration(integ); err != nil {
 		t.Fatal(err)
 	}

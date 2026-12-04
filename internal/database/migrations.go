@@ -305,4 +305,28 @@ WHERE title = 'All' AND NOT EXISTS (
 	SELECT 1 FROM categories c WHERE c.user_id = categories.user_id AND lower(c.title) = 'uncategorized'
 );
 `,
+	`
+-- Keep only the SHA-256 digest of each API key and of the Fever API key (the
+-- md5(username:password) value clients send, lowercased), so a copy of the
+-- database is not enough to call the API. sha256() is registered in Open.
+-- Existing keys keep working: the server hashes the presented token the same way.
+CREATE TABLE api_keys_new (
+	id INTEGER PRIMARY KEY,
+	user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	token_hash BLOB NOT NULL UNIQUE,
+	description TEXT NOT NULL,
+	last_used_at INTEGER,
+	created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+	UNIQUE (user_id, description)
+);
+INSERT INTO api_keys_new (id, user_id, token_hash, description, last_used_at, created_at)
+	SELECT id, user_id, sha256(token), description, last_used_at, created_at FROM api_keys;
+DROP TABLE api_keys;
+ALTER TABLE api_keys_new RENAME TO api_keys;
+
+ALTER TABLE integrations ADD COLUMN fever_token_hash BLOB;
+UPDATE integrations SET fever_token_hash = sha256(lower(fever_token)) WHERE fever_token <> '';
+ALTER TABLE integrations DROP COLUMN fever_token;
+CREATE INDEX integrations_fever_token_hash_idx ON integrations(fever_token_hash);
+`,
 }

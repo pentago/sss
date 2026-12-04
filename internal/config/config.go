@@ -62,6 +62,7 @@ type Options struct {
 	HTTPClientProxy                    *url.URL
 	HTTPClientTimeout                  time.Duration
 	HTTPClientUserAgent                string // Defaults to the sss user agent.
+	HTTPServerMaxBodySize              int64  // In bytes (env value is MiB).
 	HTTPServerTimeout                  time.Duration
 	HTTPS                              bool
 	IntegrationAllowPrivateNetworks    bool
@@ -216,6 +217,7 @@ func Parse(environ []string) (*Options, error) {
 		HTTPClientProxy:                    p.url("HTTP_CLIENT_PROXY", true),
 		HTTPClientTimeout:                  p.duration("HTTP_CLIENT_TIMEOUT", "20", time.Second, 1),
 		HTTPClientUserAgent:                p.str("HTTP_CLIENT_USER_AGENT", ""),
+		HTTPServerMaxBodySize:              int64(p.integer("HTTP_SERVER_MAX_BODY_SIZE", "15", 1)) * 1024 * 1024,
 		HTTPServerTimeout:                  p.duration("HTTP_SERVER_TIMEOUT", "300", time.Second, 1),
 		HTTPS:                              p.boolean("HTTPS", false),
 		IntegrationAllowPrivateNetworks:    p.boolean("INTEGRATION_ALLOW_PRIVATE_NETWORKS", false),

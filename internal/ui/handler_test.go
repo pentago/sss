@@ -322,7 +322,7 @@ func TestPages(t *testing.T) {
 	cookie := login(t, h)
 	ids := seedEntries(t, store)
 	id := itoa(ids[1])
-	shareCode, err := store.EntryShareCode(1, ids[1])
+	shareCode, _, err := store.EntryShareCode(1, ids[1])
 	if err != nil {
 		t.Fatal(err)
 	}

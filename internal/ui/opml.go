@@ -40,6 +40,10 @@ func (h *handler) showImportPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) uploadOPML(w http.ResponseWriter, r *http.Request) {
 	file, header, err := r.FormFile("file")
+	// sss: the handler gets a request copy, so net/http would not remove the temporary files of a large upload (upstream cc92123b).
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
 	if err != nil {
 		h.render(w, r, "import", map[string]any{"title": "Import", "menu": "feeds", "errorMessage": "Please choose an OPML file."})
 		return

@@ -21,6 +21,7 @@ import (
 	"sss/internal/reader/parser"
 	"sss/internal/reader/processor"
 	"sss/internal/storage"
+	"sss/internal/urllib"
 )
 
 // User-presentable errors returned by the handlers.
@@ -117,12 +118,12 @@ func CreateFeed(store *storage.Storage, userID int64, req *model.FeedCreationReq
 	rh := fetcher.NewResponseHandler(requestBuilder(settings, user).ExecuteRequest(req.FeedURL))
 	defer rh.Close()
 	if err := rh.LocalizedError(); err != nil {
-		slog.Warn("Unable to fetch feed", slog.String("feed_url", req.FeedURL), slog.Any("error", err))
+		slog.Warn("Unable to fetch feed", slog.String("feed_url", urllib.RedactedURL(req.FeedURL)), slog.Any("error", err))
 		return nil, err
 	}
 	body, err := rh.ReadBody(config.Opts.HTTPClientMaxBodySize)
 	if err != nil {
-		slog.Warn("Unable to fetch feed", slog.String("feed_url", req.FeedURL), slog.Any("error", err))
+		slog.Warn("Unable to fetch feed", slog.String("feed_url", urllib.RedactedURL(req.FeedURL)), slog.Any("error", err))
 		return nil, err
 	}
 	if store.FeedURLExists(userID, rh.EffectiveURL()) {
@@ -148,7 +149,7 @@ func createFeed(store *storage.Storage, user *model.User, req *model.FeedCreatio
 	if err := store.CreateFeed(feed); err != nil {
 		return nil, databaseError(err)
 	}
-	slog.Debug("Created feed", slog.Int64("user_id", user.ID), slog.Int64("feed_id", feed.ID), slog.String("feed_url", feed.FeedURL))
+	slog.Debug("Created feed", slog.Int64("user_id", user.ID), slog.Int64("feed_id", feed.ID), slog.String("feed_url", urllib.RedactedURL(feed.FeedURL)))
 
 	updateIcon(store, feed, user)
 	return feed, nil
@@ -198,11 +199,11 @@ func RefreshFeed(ctx context.Context, store *storage.Storage, userID, feedID int
 	if rh.IsRateLimited() {
 		retryDelay := rh.ParseRetryDelay()
 		feed.ScheduleNextCheck(weeklyEntryCount, retryDelay)
-		slog.Warn("Feed is rate limited", slog.String("feed_url", feed.FeedURL), slog.Duration("retry_delay", retryDelay), slog.Time("new_next_check_at", feed.NextCheckAt))
+		slog.Warn("Feed is rate limited", slog.String("feed_url", urllib.RedactedURL(feed.FeedURL)), slog.Duration("retry_delay", retryDelay), slog.Time("new_next_check_at", feed.NextCheckAt))
 	}
 
 	if err := rh.LocalizedError(); err != nil {
-		slog.Warn("Unable to fetch feed", slog.Int64("user_id", userID), slog.Int64("feed_id", feedID), slog.String("feed_url", feed.FeedURL), slog.Any("error", err))
+		slog.Warn("Unable to fetch feed", slog.Int64("user_id", userID), slog.Int64("feed_id", feedID), slog.String("feed_url", urllib.RedactedURL(feed.FeedURL)), slog.Any("error", err))
 		return recordError(ctx, store, feed, err)
 	}
 
@@ -215,7 +216,7 @@ func RefreshFeed(ctx context.Context, store *storage.Storage, userID, feedID int
 		body, err := rh.ReadBody(config.Opts.HTTPClientMaxBodySize)
 		region.End()
 		if err != nil {
-			slog.Warn("Unable to fetch feed", slog.String("feed_url", feed.FeedURL), slog.Any("error", err))
+			slog.Warn("Unable to fetch feed", slog.String("feed_url", urllib.RedactedURL(feed.FeedURL)), slog.Any("error", err))
 			return recordError(ctx, store, feed, err)
 		}
 

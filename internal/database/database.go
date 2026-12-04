@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"modernc.org/sqlite"
+
+	"sss/internal/crypto"
 )
 
 func init() {
@@ -23,6 +25,16 @@ func init() {
 			return strings.ToLower(s), nil
 		}
 		return args[0], nil
+	})
+	// sha256(x) returns the SHA-256 digest of a text or blob as a blob, for migrations that hash stored secrets.
+	sqlite.MustRegisterDeterministicScalarFunction("sha256", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		switch v := args[0].(type) {
+		case string:
+			return crypto.HashToken(v), nil
+		case []byte:
+			return crypto.HashToken(string(v)), nil
+		}
+		return nil, nil
 	})
 }
 

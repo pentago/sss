@@ -130,14 +130,21 @@ func fetchYouTubeWatchTimeInBulk(entries model.Entries) {
 func fetchYouTubeWatchTimeFromAPIInBulk(videoIDs []string) (map[string]time.Duration, error) {
 	apiQuery := url.Values{}
 	apiQuery.Set("id", strings.Join(videoIDs, ","))
-	apiQuery.Set("key", config.Opts.YouTubeAPIKey)
 	apiQuery.Set("part", "contentDetails")
 
-	responseHandler := fetcher.NewResponseHandler(newWatchTimeRequestBuilder().ExecuteRequest(youtubeAPIURL + "?" + apiQuery.Encode()))
+	// The key goes in a header to keep it out of logged URLs, and redirects are not
+	// followed because the HTTP client forwards custom headers to the redirect target.
+	requestBuilder := newWatchTimeRequestBuilder().
+		WithHeader("X-Goog-Api-Key", config.Opts.YouTubeAPIKey).
+		WithoutRedirects()
+	responseHandler := fetcher.NewResponseHandler(requestBuilder.ExecuteRequest(youtubeAPIURL + "?" + apiQuery.Encode()))
 	defer responseHandler.Close()
 
 	if err := responseHandler.LocalizedError(); err != nil {
 		return nil, err
+	}
+	if responseHandler.IsRedirect() {
+		return nil, errors.New("youtube: unexpected redirect from the API")
 	}
 
 	var videos struct {
