@@ -10,6 +10,7 @@ import (
 	"net/url"
 
 	"sss/internal/http/client"
+	"sss/internal/urllib"
 )
 
 const telegramAPIEndpoint = "https://api.telegram.org"
@@ -46,7 +47,7 @@ func (c *Client) SendMessage(message *MessageRequest) error {
 		WithJSON(message).
 		Do()
 	if err != nil {
-		return fmt.Errorf("telegram: unable to send request: %w", err)
+		return fmt.Errorf("telegram: unable to send request: %w", urllib.RedactSecretURLInError(err))
 	}
 	defer response.Body.Close()
 

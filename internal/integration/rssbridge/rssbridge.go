@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"sss/internal/http/client"
+	"sss/internal/urllib"
 )
 
 const defaultClientTimeout = 30 * time.Second
@@ -47,7 +48,7 @@ func DetectBridges(rssBridgeURL, rssBridgeToken, websiteURL string) ([]*Bridge, 
 		WithTimeout(defaultClientTimeout).
 		Do()
 	if err != nil {
-		return nil, fmt.Errorf("rssbridge: unable to execute request: %w", err)
+		return nil, fmt.Errorf("rssbridge: unable to execute request: %w", urllib.RedactURLInError(err))
 	}
 	defer response.Body.Close()
 

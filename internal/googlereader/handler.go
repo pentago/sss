@@ -7,6 +7,7 @@ package googlereader
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
@@ -26,9 +27,11 @@ import (
 )
 
 var (
-	errFeedNotFound     = errors.New("googlereader: feed not found")
-	errCategoryNotFound = errors.New("googlereader: category not found")
-	errSimultaneously   = fmt.Errorf("googlereader: %s and %s should not be supplied simultaneously", keptUnreadStreamSuffix, readStreamSuffix)
+	errFeedNotFound        = errors.New("googlereader: feed not found")
+	errCategoryNotFound    = errors.New("googlereader: category not found")
+	errInvalidFeedStream   = errors.New("googlereader: invalid feed stream")
+	errInvalidSubscription = errors.New("googlereader: invalid subscription")
+	errSimultaneously      = fmt.Errorf("googlereader: %s and %s should not be supplied simultaneously", keptUnreadStreamSuffix, readStreamSuffix)
 )
 
 // NewHandler returns the Google Reader API handler, mounted at /accounts/ClientLogin and
@@ -105,21 +108,21 @@ func (h *handler) editTag(w http.ResponseWriter, r *http.Request) {
 
 	addTags, err := getStreams(r.PostForm[paramTagsAdd], userID)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 	removeTags, err := getStreams(r.PostForm[paramTagsRemove], userID)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 	if len(addTags) == 0 && len(removeTags) == 0 {
-		response.JSONServerError(w, r, errors.New("googlereader: add or/and remove tags should be supplied"))
+		response.JSONBadRequest(w, r, errors.New("googlereader: add or/and remove tags should be supplied"))
 		return
 	}
 	tags, err := checkAndSimplifyTags(addTags, removeTags)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 
@@ -231,7 +234,7 @@ func (h *handler) quickAdd(w http.ResponseWriter, r *http.Request) {
 
 	newFeed, err := subscribe(h.store, userID, Stream{FeedStream, subscriptions[0].URL}, Stream{NoStream, ""}, "")
 	if err != nil {
-		writeSubscribeError(w, r, err)
+		sendErrorResponse(w, r, err)
 		return
 	}
 
@@ -243,12 +246,26 @@ func (h *handler) quickAdd(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func writeSubscribeError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, errCategoryNotFound) {
+// sendErrorResponse responds with 400 when the request caused the error, and with 500 otherwise.
+func sendErrorResponse(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, errFeedNotFound),
+		errors.Is(err, errCategoryNotFound),
+		errors.Is(err, errInvalidFeedStream),
+		errors.Is(err, errInvalidSubscription):
 		response.JSONBadRequest(w, r, err)
-	} else {
+	default:
 		response.JSONServerError(w, r, err)
 	}
+}
+
+// getFeedID returns the ID of a feed stream, and rejects invalid feed streams.
+func getFeedID(stream Stream) (int64, error) {
+	feedID, err := strconv.ParseInt(stream.ID, 10, 64)
+	if stream.Type != FeedStream || err != nil || feedID <= 0 {
+		return 0, fmt.Errorf("%w: %q", errInvalidFeedStream, stream.ID)
+	}
+	return feedID, nil
 }
 
 // getOrCreateCategory returns the first category for an empty label, else the category titled
@@ -278,7 +295,7 @@ func subscribe(store *storage.Storage, userID int64, newFeed, label Stream, titl
 
 	feedRequest := model.FeedCreationRequest{FeedURL: newFeed.ID, CategoryID: category.ID}
 	if err := validator.ValidateFeedCreation(store, userID, &feedRequest); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errInvalidSubscription, err)
 	}
 
 	created, err := feedhandler.CreateFeed(store, userID, &feedRequest)
@@ -297,7 +314,7 @@ func subscribe(store *storage.Storage, userID int64, newFeed, label Stream, titl
 
 // editFeed renames the feed when title is set and moves it to label when label is non-nil.
 func editFeed(store *storage.Storage, userID int64, feedStream Stream, title string, label *Stream) error {
-	feedID, err := strconv.ParseInt(feedStream.ID, 10, 64)
+	feedID, err := getFeedID(feedStream)
 	if err != nil {
 		return err
 	}
@@ -343,16 +360,22 @@ func (h *handler) editSubscription(w http.ResponseWriter, r *http.Request) {
 	switch action := r.Form.Get(paramSubscribeAction); action {
 	case "subscribe":
 		if _, err := subscribe(h.store, userID, streams[0], newLabel, title); err != nil {
-			writeSubscribeError(w, r, err)
+			sendErrorResponse(w, r, err)
 			return
 		}
 	case "unsubscribe":
+		// Check every stream before removing any feed.
+		feedIDs := make([]int64, 0, len(streams))
 		for _, s := range streams {
-			feedID, err := strconv.ParseInt(s.ID, 10, 64)
-			if err == nil {
-				err = h.store.RemoveFeed(userID, feedID)
-			}
+			feedID, err := getFeedID(s)
 			if err != nil {
+				sendErrorResponse(w, r, err)
+				return
+			}
+			feedIDs = append(feedIDs, feedID)
+		}
+		for _, feedID := range feedIDs {
+			if err := h.store.RemoveFeed(userID, feedID); err != nil {
 				response.JSONServerError(w, r, err)
 				return
 			}
@@ -370,11 +393,7 @@ func (h *handler) editSubscription(w http.ResponseWriter, r *http.Request) {
 			label = &newLabel
 		}
 		if err := editFeed(h.store, userID, streams[0], title, label); err != nil {
-			if errors.Is(err, errFeedNotFound) || errors.Is(err, errCategoryNotFound) {
-				response.JSONBadRequest(w, r, err)
-			} else {
-				response.JSONServerError(w, r, err)
-			}
+			sendErrorResponse(w, r, err)
 			return
 		}
 	default:
@@ -395,7 +414,7 @@ func (h *handler) streamItemContents(w http.ResponseWriter, r *http.Request) {
 
 	rm, err := parseStreamFilterFromRequest(r)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 
@@ -480,6 +499,11 @@ func (h *handler) disableTag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(streams) == 0 {
+		response.JSONBadRequest(w, r, fmt.Errorf("googlereader: missing %s parameter", paramStreamID))
+		return
+	}
+
 	titles := make([]string, len(streams))
 	for i, s := range streams {
 		if s.Type != LabelStream {
@@ -490,7 +514,11 @@ func (h *handler) disableTag(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.store.RemoveAndReplaceCategoriesByName(userID, titles); err != nil {
-		response.JSONServerError(w, r, err)
+		if errors.Is(err, storage.ErrLastCategory) {
+			response.JSONBadRequest(w, r, err)
+		} else {
+			response.JSONServerError(w, r, err)
+		}
 		return
 	}
 	response.Text(w, r, "OK")
@@ -667,11 +695,11 @@ func (h *handler) streamItemIDs(w http.ResponseWriter, r *http.Request) {
 
 	rm, err := parseStreamFilterFromRequest(r)
 	if err != nil {
-		response.JSONServerError(w, r, err)
+		response.JSONBadRequest(w, r, err)
 		return
 	}
 	if len(rm.Streams) != 1 {
-		response.JSONServerError(w, r, errors.New("googlereader: only one stream type expected"))
+		response.JSONBadRequest(w, r, errors.New("googlereader: only one stream type expected"))
 		return
 	}
 
@@ -682,31 +710,22 @@ func (h *handler) streamItemIDs(w http.ResponseWriter, r *http.Request) {
 
 	switch s := rm.Streams[0]; s.Type {
 	case ReadingListStream:
-		for _, x := range rm.ExcludeTargets {
-			if x.Type == ReadStream {
-				builder = builder.WithStatuses(model.EntryStatusUnread)
-			}
-		}
 	case StarredStream:
 		builder = builder.WithStarred(true)
 	case ReadStream:
 		builder = builder.WithStatuses(model.EntryStatusRead)
 	case FeedStream:
-		feedID, err := strconv.ParseInt(s.ID, 10, 64)
+		feedID, err := getFeedID(s)
 		if err != nil {
-			response.JSONServerError(w, r, err)
+			response.JSONBadRequest(w, r, err)
 			return
 		}
 		builder = builder.WithFeedID(feedID)
-		for _, x := range rm.ExcludeTargets {
-			if x.Type == ReadStream {
-				builder = builder.WithoutStatus(model.EntryStatusRead)
-			}
-		}
 	default:
-		response.JSONServerError(w, r, fmt.Errorf("googlereader: unknown stream type %s", s.Type))
+		response.JSONBadRequest(w, r, fmt.Errorf("googlereader: unknown stream type %s", s.Type))
 		return
 	}
+	applyStreamFilters(r, builder, rm)
 
 	if rm.StartTime > 0 {
 		builder = builder.AfterPublishedDate(time.Unix(rm.StartTime, 0))
@@ -730,6 +749,41 @@ func (h *handler) streamItemIDs(w http.ResponseWriter, r *http.Request) {
 		continuation = len(itemRefs) + rm.Offset
 	}
 	response.JSON(w, r, streamIDResponse{itemRefs, continuation})
+}
+
+// applyStreamFilters keeps only the items in the states the request includes (it),
+// and drops the items in the states it excludes (xt). Only the read and starred states
+// are supported: other filters are logged and ignored.
+func applyStreamFilters(r *http.Request, builder *storage.EntryQueryBuilder, rm requestModifiers) {
+	for _, s := range rm.ExcludeTargets {
+		switch s.Type {
+		case ReadStream:
+			builder.WithStatuses(model.EntryStatusUnread)
+		case StarredStream:
+			builder.WithStarred(false)
+		default:
+			logIgnoredStreamFilter(r, paramStreamExcludes, s)
+		}
+	}
+	for _, s := range rm.FilterTargets {
+		switch s.Type {
+		case ReadStream:
+			builder.WithStatuses(model.EntryStatusRead)
+		case StarredStream:
+			builder.WithStarred(true)
+		default:
+			logIgnoredStreamFilter(r, paramStreamFilters, s)
+		}
+	}
+}
+
+func logIgnoredStreamFilter(r *http.Request, param string, s Stream) {
+	slog.Warn("[GoogleReader] Ignoring unsupported stream filter",
+		slog.String("client_ip", request.ClientIP(r)),
+		slog.String("user_agent", r.UserAgent()),
+		slog.String("param", param),
+		slog.String("stream", s.Type.String()+" "+s.ID),
+	)
 }
 
 func (h *handler) markAllAsRead(w http.ResponseWriter, r *http.Request) {
@@ -763,12 +817,21 @@ func (h *handler) markAllAsRead(w http.ResponseWriter, r *http.Request) {
 
 	switch s.Type {
 	case FeedStream:
-		feedID, err := strconv.ParseInt(s.ID, 10, 64)
+		feedID, err := getFeedID(s)
 		if err != nil {
 			response.JSONBadRequest(w, r, err)
 			return
 		}
-		if err := h.store.MarkFeedAsRead(userID, feedID, before); err != nil {
+		feed, err := h.store.FeedByID(userID, feedID)
+		if err != nil {
+			response.JSONServerError(w, r, err)
+			return
+		}
+		if feed == nil {
+			response.JSONNotFound(w, r)
+			return
+		}
+		if err := h.store.MarkFeedAsRead(userID, feed.ID, before); err != nil {
 			response.JSONServerError(w, r, err)
 			return
 		}
@@ -791,6 +854,9 @@ func (h *handler) markAllAsRead(w http.ResponseWriter, r *http.Request) {
 			response.JSONServerError(w, r, err)
 			return
 		}
+	default:
+		response.JSONBadRequest(w, r, fmt.Errorf("googlereader: unsupported stream for mark-all-as-read: %s", s.Type))
+		return
 	}
 
 	response.Text(w, r, "OK")
@@ -801,12 +867,12 @@ func checkAndSimplifyTags(addTags, removeTags []Stream) (map[StreamType]bool, er
 	for _, s := range addTags {
 		switch s.Type {
 		case ReadStream:
-			if _, ok := tags[KeptUnreadStream]; ok {
+			if read, ok := tags[ReadStream]; ok && !read {
 				return nil, errSimultaneously
 			}
 			tags[ReadStream] = true
 		case KeptUnreadStream:
-			if _, ok := tags[ReadStream]; ok {
+			if read, ok := tags[ReadStream]; ok && read {
 				return nil, errSimultaneously
 			}
 			tags[ReadStream] = false
@@ -821,10 +887,12 @@ func checkAndSimplifyTags(addTags, removeTags []Stream) (map[StreamType]bool, er
 	for _, s := range removeTags {
 		switch s.Type {
 		case ReadStream, KeptUnreadStream:
-			if _, ok := tags[ReadStream]; ok {
+			// Removing kept-unread means read; removing read means unread.
+			want := s.Type == KeptUnreadStream
+			if read, ok := tags[ReadStream]; ok && read != want {
 				return nil, errSimultaneously
 			}
-			tags[ReadStream] = s.Type == KeptUnreadStream
+			tags[ReadStream] = want
 		case StarredStream:
 			if _, ok := tags[StarredStream]; ok {
 				return nil, fmt.Errorf("googlereader: %s should not be supplied for add and remove simultaneously", starredStreamSuffix)

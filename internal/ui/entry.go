@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -292,8 +293,11 @@ func (h *handler) fetchContent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) createSharedEntry(w http.ResponseWriter, r *http.Request) {
-	shareCode, err := h.store.EntryShareCode(request.UserID(r), request.RouteInt64Param(r, "entryID"))
-	if err != nil {
+	shareCode, _, err := h.store.EntryShareCode(request.UserID(r), request.RouteInt64Param(r, "entryID"))
+	if errors.Is(err, storage.ErrEntryNotFound) {
+		response.HTMLNotFound(w, r)
+		return
+	} else if err != nil {
 		response.HTMLServerError(w, r, err)
 		return
 	}
@@ -301,7 +305,11 @@ func (h *handler) createSharedEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) unshareEntry(w http.ResponseWriter, r *http.Request) {
-	if err := h.store.UnshareEntry(request.UserID(r), request.RouteInt64Param(r, "entryID")); err != nil {
+	err := h.store.UnshareEntry(request.UserID(r), request.RouteInt64Param(r, "entryID"))
+	if errors.Is(err, storage.ErrEntryNotFound) {
+		response.HTMLNotFound(w, r)
+		return
+	} else if err != nil {
 		response.HTMLServerError(w, r, err)
 		return
 	}

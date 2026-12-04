@@ -67,3 +67,34 @@ func TestProxifyEnclosureURLs(t *testing.T) {
 		t.Errorf("image enclosure should be unchanged: %q", enclosures[1].URL)
 	}
 }
+
+func TestServeForcesDownloadForNonMedia(t *testing.T) {
+	var err error
+	if config.Opts, err = config.Parse([]string{"FETCHER_ALLOW_PRIVATE_NETWORKS=1", "MEDIA_PROXY_PRIVATE_KEY=test"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ contentType, wantType, wantDisposition string }{
+		{"text/html; charset=utf-8", "application/octet-stream", "attachment; filename=page.html"},
+		{"", "application/octet-stream", "attachment; filename=page.html"},
+		{"IMAGE/SVG+XML", "IMAGE/SVG+XML", "inline; filename=page.html"},
+	} {
+		origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header()["Content-Type"] = []string{tc.contentType}
+			if tc.contentType == "" {
+				delete(w.Header(), "Content-Type")
+			}
+			w.Write([]byte("x"))
+		}))
+		parts := strings.Split(ProxifyRelativeURL(origin.URL+"/page.html"), "/")
+		rec := httptest.NewRecorder()
+		Serve(rec, httptest.NewRequest(http.MethodGet, "/proxy/x/y", nil), parts[2], parts[3])
+		origin.Close()
+		if got := rec.Header().Get("Content-Type"); got != tc.wantType {
+			t.Errorf("%q: Content-Type %q, want %q", tc.contentType, got, tc.wantType)
+		}
+		if got := rec.Header().Get("Content-Disposition"); got != tc.wantDisposition {
+			t.Errorf("%q: Content-Disposition %q, want %q", tc.contentType, got, tc.wantDisposition)
+		}
+	}
+}

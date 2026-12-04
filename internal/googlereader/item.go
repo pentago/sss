@@ -28,28 +28,23 @@ func convertEntryIDToLongFormItemID(entryID int64) string {
 //	"000000000000048c"                                 (padded hex without prefix; Reeder)
 //	"12345"                                            (decimal; Liferea)
 func parseItemID(itemIDValue string) (int64, error) {
-	if hexID, ok := strings.CutPrefix(itemIDValue, ItemIDPrefix); ok {
-		itemID, err := strconv.ParseInt(hexID, 16, 64)
-		if err != nil {
-			return 0, fmt.Errorf("failed to parse hexadecimal item ID %s: %w", itemIDValue, err)
-		}
-		if itemID == 0 {
-			return 0, fmt.Errorf("failed to parse hexadecimal item ID %s: item ID is zero", itemIDValue)
-		}
-		return itemID, nil
+	value, base, format := itemIDValue, 10, "decimal"
+	if hexID, found := strings.CutPrefix(itemIDValue, ItemIDPrefix); found {
+		value, base, format = hexID, 16, "hexadecimal"
+	} else if len(itemIDValue) == 16 {
+		// A 16-character ID without prefix is hexadecimal: decimal IDs only reach 16 digits at 10^15.
+		base, format = 16, "hexadecimal"
 	}
 
-	if len(itemIDValue) == 16 {
-		if itemID, err := strconv.ParseInt(itemIDValue, 16, 64); err == nil {
-			return itemID, nil
-		}
-	}
-
-	itemID, err := strconv.ParseInt(itemIDValue, 10, 64)
+	// ParseUint rejects signs, spaces and trailing characters; 63 bits keeps the ID within int64.
+	itemID, err := strconv.ParseUint(value, base, 63)
 	if err != nil {
-		return 0, fmt.Errorf("failed to parse decimal item ID %s: %w", itemIDValue, err)
+		return 0, fmt.Errorf("failed to parse %s item ID %s: %w", format, itemIDValue, err)
 	}
-	return itemID, nil
+	if itemID == 0 {
+		return 0, fmt.Errorf("failed to parse %s item ID %s: item ID must be positive", format, itemIDValue)
+	}
+	return int64(itemID), nil
 }
 
 func parseItemIDsFromRequest(r *http.Request) ([]int64, error) {

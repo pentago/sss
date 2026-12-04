@@ -1,4 +1,4 @@
-FROM alpine:3.24 AS build
+FROM alpine:3.25 AS build
 
 RUN mkdir -p /out/config && cat <<'EOF' > /out/config/sss.conf
 LISTEN_ADDR=0.0.0.0:8080

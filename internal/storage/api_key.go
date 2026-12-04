@@ -14,10 +14,10 @@ import (
 // ErrAPIKeyNotFound is returned when deleting an API key that doesn't exist.
 var ErrAPIKeyNotFound = errors.New("storage: API Key not found")
 
-const apiKeyColumns = `id, user_id, token, description, last_used_at, created_at`
+const apiKeyColumns = `id, user_id, description, last_used_at, created_at`
 
 func apiKeyDest(k *model.APIKey) []any {
-	return []any{&k.ID, &k.UserID, &k.Token, &k.Description, nullUnixTime{&k.LastUsedAt}, unixTime{&k.CreatedAt}}
+	return []any{&k.ID, &k.UserID, &k.Description, nullUnixTime{&k.LastUsedAt}, unixTime{&k.CreatedAt}}
 }
 
 // APIKeyExists checks if an API Key with the same description exists.
@@ -29,7 +29,7 @@ func (s *Storage) APIKeyExists(userID int64, description string) bool {
 
 // SetAPIKeyUsedTimestamp updates the last used date of an API Key.
 func (s *Storage) SetAPIKeyUsedTimestamp(userID int64, token string) error {
-	if _, err := s.db.Exec(`UPDATE api_keys SET last_used_at=unixepoch() WHERE user_id=$1 AND token=$2`, userID, token); err != nil {
+	if _, err := s.db.Exec(`UPDATE api_keys SET last_used_at=unixepoch() WHERE user_id=$1 AND token_hash=$2`, userID, crypto.HashToken(token)); err != nil {
 		return fmt.Errorf("storage: unable to update last used date for API key: %w", err)
 	}
 	return nil
@@ -54,13 +54,13 @@ func (s *Storage) APIKeys(userID int64) (model.APIKeys, error) {
 	return apiKeys, rows.Err()
 }
 
-// CreateAPIKey inserts a new API key.
+// CreateAPIKey inserts a new API key and returns it with its token, which is not stored and cannot be read again.
 func (s *Storage) CreateAPIKey(userID int64, description string) (*model.APIKey, error) {
-	var apiKey model.APIKey
+	apiKey := model.APIKey{Token: crypto.GenerateRandomStringHex(32)}
 	err := s.db.QueryRow(`
-		INSERT INTO api_keys (user_id, token, description) VALUES ($1, $2, $3)
+		INSERT INTO api_keys (user_id, token_hash, description) VALUES ($1, $2, $3)
 		RETURNING `+apiKeyColumns,
-		userID, crypto.GenerateRandomStringHex(32), description,
+		userID, crypto.HashToken(apiKey.Token), description,
 	).Scan(apiKeyDest(&apiKey)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: unable to create API Key: %w", err)

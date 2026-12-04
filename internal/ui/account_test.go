@@ -275,3 +275,38 @@ func TestFeverToken(t *testing.T) {
 		t.Fatalf("feverToken = %q", got)
 	}
 }
+
+// The API key token is shown once, on creation; the list never has it.
+func TestAPIKeyTokenShownOnce(t *testing.T) {
+	h, store := newAccountTestServer(t)
+	cookie := login(t, h)
+	w := postForm(h, "/keys/save", url.Values{"description": {"cli"}}, cookie)
+	keys, err := store.APIKeys(1)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("keys %v, err %v", keys, err)
+	}
+	if w.Code != http.StatusOK || strings.Count(w.Body.String(), "<code>") != 2 { // token and endpoint
+		t.Fatalf("create page: code %d", w.Code)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/keys", nil)
+	r.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if strings.Count(w.Body.String(), "<code>") != 1 { // endpoint only
+		t.Fatalf("list page shows a token")
+	}
+}
+
+// Saving the Fever integration stores a digest the Fever API can look up.
+func TestFeverIntegrationStoresDigest(t *testing.T) {
+	h, store := newAccountTestServer(t)
+	cookie := login(t, h)
+	w := postForm(h, "/integration", url.Values{"fever_enabled": {"1"}, "fever_username": {"user"}, "fever_password": {"pass"}}, cookie)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("code %d", w.Code)
+	}
+	user, err := store.UserByFeverToken("21a39285884a268d6458e3fdeb08beac")
+	if err != nil || user == nil || user.ID != 1 {
+		t.Fatalf("user %v, err %v", user, err)
+	}
+}

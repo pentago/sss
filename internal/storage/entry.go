@@ -13,6 +13,9 @@ import (
 	"sss/internal/model"
 )
 
+// ErrEntryNotFound is returned when the entry does not exist or belongs to another user.
+var ErrEntryNotFound = errors.New("storage: entry not found")
+
 // ErrEntryTombstoned is returned when an entry cannot be created because its
 // (feed_id, hash) pair has a tombstone recording a prior deletion.
 var ErrEntryTombstoned = errors.New("storage: entry is tombstoned")
@@ -347,27 +350,37 @@ func (s *Storage) MarkCategoryAsRead(userID, categoryID int64, before time.Time)
 	return nil
 }
 
-// EntryShareCode returns the share code of the provided entry.
-// It generates a new one if not already defined.
-func (s *Storage) EntryShareCode(userID int64, entryID int64) (shareCode string, err error) {
-	err = s.db.QueryRow(`SELECT share_code FROM entries WHERE user_id=$1 AND id=$2`, userID, entryID).Scan(&shareCode)
-	if err != nil {
-		return "", fmt.Errorf("storage: unable to get share code for entry #%d: %w", entryID, err)
+// EntryShareCode returns the entry share code, generating one if needed, and whether it was created.
+func (s *Storage) EntryShareCode(userID, entryID int64) (shareCode string, created bool, err error) {
+	// A single statement keeps concurrent calls from overwriting each other's code.
+	newShareCode := crypto.GenerateRandomStringHex(20)
+	err = s.db.QueryRow(`
+		UPDATE entries SET
+			share_code = CASE WHEN share_code = '' THEN $1 ELSE share_code END,
+			changed_at = CASE WHEN share_code = '' THEN unixepoch() ELSE changed_at END
+		WHERE user_id=$2 AND id=$3
+		RETURNING share_code`, newShareCode, userID, entryID,
+	).Scan(&shareCode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, ErrEntryNotFound
+	} else if err != nil {
+		return "", false, fmt.Errorf("storage: unable to set share code for entry #%d: %w", entryID, err)
 	}
-
-	if shareCode == "" {
-		shareCode = crypto.GenerateRandomStringHex(20)
-		if _, err := s.db.Exec(`UPDATE entries SET share_code=$1 WHERE user_id=$2 AND id=$3`, shareCode, userID, entryID); err != nil {
-			return "", fmt.Errorf("storage: unable to set share code for entry #%d: %w", entryID, err)
-		}
-	}
-	return shareCode, nil
+	return shareCode, shareCode == newShareCode, nil
 }
 
 // UnshareEntry removes the share code for the given entry.
 func (s *Storage) UnshareEntry(userID int64, entryID int64) error {
-	if _, err := s.db.Exec(`UPDATE entries SET share_code='' WHERE user_id=$1 AND id=$2`, userID, entryID); err != nil {
+	result, err := s.db.Exec(`
+		UPDATE entries SET
+			share_code = '',
+			changed_at = CASE WHEN share_code <> '' THEN unixepoch() ELSE changed_at END
+		WHERE user_id=$1 AND id=$2`, userID, entryID)
+	if err != nil {
 		return fmt.Errorf("storage: unable to remove share code for entry #%d: %w", entryID, err)
+	}
+	if count, _ := result.RowsAffected(); count == 0 {
+		return ErrEntryNotFound
 	}
 	return nil
 }

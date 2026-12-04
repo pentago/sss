@@ -125,10 +125,11 @@ func (h *handler) updateIntegrations(w http.ResponseWriter, r *http.Request) {
 	}
 	if integration.FeverEnabled {
 		if password := r.FormValue("fever_password"); password != "" {
-			integration.FeverToken = feverToken(integration.FeverUsername, password)
+			// Fever clients send this MD5 value without a username on every request, so it is stored as a plain SHA-256 digest to be looked up.
+			integration.FeverTokenHash = crypto.HashToken(feverToken(integration.FeverUsername, password))
 		}
 	} else {
-		integration.FeverToken = ""
+		integration.FeverTokenHash = nil
 	}
 
 	grPassword := r.FormValue("googlereader_password")

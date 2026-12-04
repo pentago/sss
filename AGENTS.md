@@ -184,7 +184,7 @@ The user unit may be tested live, with the user's approval:
 - `NOTICE` / `LICENSE`: Apache-2.0 with Miniflux attribution, plus the Noto fonts under OFL 1.1. Bundled third-party assets need a `NOTICE` entry.
 
 ## Runtime/Tooling Preferences
-- `go.mod` pins the latest Go patch release (`go 1.27.3`) with the patch digit: CI and releases install exactly that version via `setup-go`'s `go-version-file`, so the pin is what keeps release binaries on a patched stdlib. A bare `go 1.27` makes builds fail. On a minor Go bump, also update `golang:1.27-alpine` in the root `Dockerfile`.
+- `go.mod` pins the latest Go patch release (`go 1.27.4`) with the patch digit: CI and releases install exactly that version via `setup-go`'s `go-version-file`, so the pin is what keeps release binaries on a patched stdlib. A bare `go 1.27` makes builds fail. On a minor Go bump, also update `golang:1.27-alpine` in the root `Dockerfile`.
 - Builds always use `CGO_ENABLED=0 -trimpath`. Version info is set with `-X sss/internal/version.{Version,Commit,BuildDate}`. The root `Dockerfile` and releases also pass `-s -w`. CI never sets `VERSION`, so `:dev` images fall back to `2.3.x-dev`.
 - Don't add dependencies unless a few lines of code can't do the job.
   - Current direct deps: sqlite, gofeed, goquery/cascadia, go-oidc + x/oauth2, go-webauthn, x/crypto, x/net, x/term, prometheus/client_golang (`METRICS_*`).

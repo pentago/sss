@@ -192,7 +192,7 @@ func (s *Storage) AnotherUserWithFieldExists(userID int64, field, value string) 
 
 // UserByAPIKey returns the user associated with the given API key.
 func (s *Storage) UserByAPIKey(token string) (*model.User, error) {
-	return s.fetchUser(`SELECT `+userColumns+` FROM users WHERE id=(SELECT user_id FROM api_keys WHERE token=$1)`, token)
+	return s.fetchUser(`SELECT `+userColumns+` FROM users WHERE id=(SELECT user_id FROM api_keys WHERE token_hash=$1)`, crypto.HashToken(token))
 }
 
 func (s *Storage) fetchUser(query string, args ...any) (*model.User, error) {

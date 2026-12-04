@@ -72,7 +72,7 @@ func (c *Client) SendMessages(feed *model.Feed, entries model.Entries) error {
 		}
 
 		slog.Debug("Sending Gotify notification",
-			slog.String("url", c.baseURL),
+			slog.String("url", urllib.RedactedURL(c.baseURL)),
 			slog.String("title", title),
 			slog.String("entry_title", entry.Title),
 			slog.String("entry_url", entry.URL),
@@ -105,7 +105,7 @@ func (c *Client) SendMessages(feed *model.Feed, entries model.Entries) error {
 		defer response.Body.Close()
 
 		if response.StatusCode >= 400 {
-			return fmt.Errorf("gotify: unable to send message: url=%s status=%d", apiEndpoint, response.StatusCode)
+			return fmt.Errorf("gotify: unable to send message: url=%s status=%d", urllib.RedactedURL(apiEndpoint), response.StatusCode)
 		}
 	}
 

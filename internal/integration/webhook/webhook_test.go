@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"sss/internal/config"
@@ -68,5 +69,31 @@ func TestSendNewEntriesWebhookEvent(t *testing.T) {
 		if _, ok := e[k]; !ok {
 			t.Errorf("entry missing %q", k)
 		}
+	}
+}
+
+func TestMakeRequestErrorsDoNotLeakWebhookURL(t *testing.T) {
+	opts, err := config.Parse([]string{"INTEGRATION_ALLOW_PRIVATE_NETWORKS=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := config.Opts
+	config.Opts = opts
+	t.Cleanup(func() { config.Opts = prev })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	url := srv.URL + "/hook-secret-token"
+
+	err = NewClient(url, "").makeRequest("test", map[string]string{})
+	if err == nil || strings.Contains(err.Error(), "hook-secret-token") {
+		t.Fatalf("status error must not contain the secret: %v", err)
+	}
+
+	srv.Close() // connection refused now
+	err = NewClient(url, "").makeRequest("test", map[string]string{})
+	if err == nil || strings.Contains(err.Error(), "hook-secret-token") {
+		t.Fatalf("transport error must not contain the secret: %v", err)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"sss/internal/config"
@@ -106,16 +107,38 @@ func Serve(w http.ResponseWriter, r *http.Request, encodedDigest, encodedURL str
 	h.Set("Expires", time.Now().Add(cacheDuration).UTC().Format(http.TimeFormat))
 	h.Set("Content-Security-Policy", response.ContentSecurityPolicyForUntrustedContent)
 	h.Set("X-Content-Type-Options", "nosniff")
+	// Only image, audio and video render inline. Anything else (HTML pages, missing or malformed types)
+	// is downloaded, so a proxied URL cannot be shown as a page from this origin.
+	contentType := resp.Header.Get("Content-Type")
+	disposition := "inline"
+	if !isInlineMediaType(contentType) {
+		slog.Debug("MediaProxy: Forcing download for non-media content type", slog.String("media_url", mediaURL), slog.String("content_type", contentType))
+		contentType = "application/octet-stream"
+		disposition = "attachment"
+	}
+	params := map[string]string(nil)
 	if filename := path.Base(parsedMediaURL.Path); filename != "" && filename != "." && filename != "/" {
-		if disposition := mime.FormatMediaType("inline", map[string]string{"filename": filename}); disposition != "" {
-			h.Set("Content-Disposition", disposition)
+		params = map[string]string{"filename": filename}
+	}
+	if params != nil || disposition == "attachment" {
+		if v := mime.FormatMediaType(disposition, params); v != "" {
+			h.Set("Content-Disposition", v)
 		}
 	}
-	for _, name := range [...]string{"Content-Encoding", "Content-Type", "Content-Length", "Accept-Ranges", "Content-Range"} {
+	for _, name := range [...]string{"Content-Encoding", "Content-Length", "Accept-Ranges", "Content-Range"} {
 		if value := resp.Header.Get(name); value != "" {
 			h.Set(name, value)
 		}
 	}
+	h.Set("Content-Type", contentType)
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
+}
+
+func isInlineMediaType(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	return strings.HasPrefix(mediaType, "image/") || strings.HasPrefix(mediaType, "audio/") || strings.HasPrefix(mediaType, "video/")
 }

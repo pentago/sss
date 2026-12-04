@@ -3,6 +3,8 @@
 
 package model
 
+import "sss/internal/urllib"
+
 // Job represents a payload sent to the processing queue.
 type Job struct {
 	UserID  int64
@@ -18,7 +20,7 @@ type JobList []Job
 func (jl *JobList) FeedURLs() []string {
 	feedURLs := make([]string, len(*jl))
 	for i, job := range *jl {
-		feedURLs[i] = job.FeedURL
+		feedURLs[i] = urllib.RedactedURL(job.FeedURL)
 	}
 	return feedURLs
 }

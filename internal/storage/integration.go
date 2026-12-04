@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"sss/internal/crypto"
 	"sss/internal/model"
 )
 
@@ -18,7 +19,7 @@ import (
 // pointers to the matching model fields, in the same order.
 var integrationColumns = []string{
 	"instapaper_enabled", "instapaper_username", "instapaper_password",
-	"fever_enabled", "fever_username", "fever_token",
+	"fever_enabled", "fever_username", "fever_token_hash",
 	"googlereader_enabled", "googlereader_username", "googlereader_password",
 	"notion_enabled", "notion_token", "notion_page_id",
 	"telegram_bot_enabled", "telegram_bot_token", "telegram_bot_chat_id", "telegram_bot_topic_id",
@@ -38,7 +39,7 @@ var integrationColumns = []string{
 func integrationFields(i *model.Integration) []any {
 	return []any{
 		&i.InstapaperEnabled, &i.InstapaperUsername, &i.InstapaperPassword,
-		&i.FeverEnabled, &i.FeverUsername, &i.FeverToken,
+		&i.FeverEnabled, &i.FeverUsername, &i.FeverTokenHash,
 		&i.GoogleReaderEnabled, &i.GoogleReaderUsername, &i.GoogleReaderPassword,
 		&i.NotionEnabled, &i.NotionToken, &i.NotionPageID,
 		&i.TelegramBotEnabled, &i.TelegramBotToken, &i.TelegramBotChatID, &i.TelegramBotTopicID,
@@ -74,14 +75,14 @@ func (s *Storage) HasDuplicateGoogleReaderUsername(userID int64, googleReaderUse
 	return result
 }
 
-// UserByFeverToken returns the user (ID, username, admin flag, timezone) owning the Fever API token.
+// UserByFeverToken returns the user (ID, username, admin flag, timezone) whose Fever API token, compared case-insensitively, matches the given one.
 func (s *Storage) UserByFeverToken(token string) (*model.User, error) {
 	var user model.User
 	err := s.db.QueryRow(`
 		SELECT u.id, u.username, u.is_admin, u.timezone
 		FROM users u
 		INNER JOIN integrations i ON i.user_id=u.id
-		WHERE i.fever_enabled=1 AND lower(i.fever_token)=lower($1)`, token,
+		WHERE i.fever_enabled=1 AND i.fever_token_hash=$1`, crypto.HashToken(strings.ToLower(token)),
 	).Scan(&user.ID, &user.Username, &user.IsAdmin, &user.Timezone)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -100,6 +101,8 @@ func (s *Storage) GoogleReaderUserCheckPassword(username, password string) error
 		WHERE googlereader_enabled=1 AND googlereader_username=$1 AND googlereader_password <> ''`, username,
 	).Scan(&hash)
 	if errors.Is(err, sql.ErrNoRows) {
+		// Dummy comparison so response time does not reveal which usernames exist.
+		_ = bcrypt.CompareHashAndPassword(dummyBcryptHash, []byte(password))
 		return fmt.Errorf("storage: unable to find this user: %s", username)
 	} else if err != nil {
 		return fmt.Errorf("storage: unable to fetch user: %w", err)

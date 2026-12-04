@@ -24,6 +24,10 @@ type integrationsStatusResponse struct {
 	HasIntegrations bool `json:"has_integrations"`
 }
 
+type entryShareResponse struct {
+	ShareCode string `json:"share_code"`
+}
+
 type entryIDResponse struct {
 	ID int64 `json:"id"`
 }
