@@ -24,13 +24,20 @@ addEventListener("submit", (event) => {
 });
 
 // Long-press the blank part of an entry list item (not a link): the item is
-// highlighted and its title reads "▲ Mark all above as read" (data-mark-above,
-// see base.css). Tapping it marks the unread entries listed above it as read,
-// in place and without confirmation; scrolling or a tap elsewhere disarms it.
+// covered by two halves (data-mark, see base.css), "▼ Read all below"
+// on the left and "▲ Read all above" on the right. Tapping a half marks
+// the unread entries listed on that side as read, in place and without
+// confirmation; scrolling or a tap elsewhere disarms it.
 if (!document.querySelector("main > article > section")) {
     const statusURL = new URL("../../entry/status", document.currentScript.src);
     let timer = 0, start = null, armed = null, fresh = false;
-    const disarm = () => { clearTimeout(timer); delete armed?.dataset.markAbove; armed = null; };
+    const items = () => [...document.querySelectorAll("main > article[data-status]")];
+    const unread = (list) => list.filter((a) => a.dataset.status === "unread");
+    const unreadAround = (article) => {
+        const all = items(), i = all.indexOf(article);
+        return { above: unread(all.slice(0, i)), below: unread(all.slice(i + 1)) };
+    };
+    const disarm = () => { clearTimeout(timer); delete armed?.dataset.mark; armed = null; };
     addEventListener("touchstart", (event) => {
         const article = event.target.closest("main > article[data-status]");
         if (article && article === armed) return;
@@ -38,10 +45,11 @@ if (!document.querySelector("main > article > section")) {
         if (!article || event.target.closest("a, button") || event.touches.length !== 1) return;
         start = event.touches[0];
         timer = setTimeout(() => {
-            const items = [...document.querySelectorAll("main > article[data-status]")];
-            if (!items.slice(0, items.indexOf(article)).some((a) => a.dataset.status === "unread")) return;
+            const { above, below } = unreadAround(article);
+            const sides = [above.length && "above", below.length && "below"].filter(Boolean);
+            if (!sides.length) return;
             armed = article;
-            armed.dataset.markAbove = "";
+            armed.dataset.mark = sides.join(" ");
             fresh = true;
         }, 500);
     }, { passive: true });
@@ -61,16 +69,18 @@ if (!document.querySelector("main > article > section")) {
     addEventListener("contextmenu", (event) => {
         if (event.target.closest("main > article[data-status]") && !event.target.closest("a")) event.preventDefault();
     });
-    // A tap anywhere on the armed item (its title link included) marks the entries above.
+    // A tap anywhere on the armed item (its title link included) marks the
+    // unread entries below it (left half) or above it (right half).
     addEventListener("click", async (event) => {
         if (!armed || !armed.contains(event.target)) return;
         event.preventDefault();
-        const items = [...document.querySelectorAll("main > article[data-status]")];
-        const above = items.slice(0, items.indexOf(armed)).filter((a) => a.dataset.status === "unread");
+        const rect = armed.getBoundingClientRect();
+        const list = unreadAround(armed)[event.clientX < rect.left + rect.width / 2 ? "below" : "above"];
         disarm();
-        const body = new URLSearchParams(above.map((a) => ["id", a.dataset.id]));
+        if (!list.length) return;
+        const body = new URLSearchParams(list.map((a) => ["id", a.dataset.id]));
         body.append("status", "read");
         const res = await fetch(statusURL, { method: "POST", body, redirect: "manual" });
-        if (res.type === "opaqueredirect" || res.ok) for (const a of above) a.dataset.status = "read";
+        if (res.type === "opaqueredirect" || res.ok) for (const a of list) a.dataset.status = "read";
     });
 }

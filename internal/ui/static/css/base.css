@@ -555,26 +555,51 @@ button:disabled {
     cursor: default;
 }
 
-/* "Mark all above as read" (app.js): after a long press, the entry list item
- * is covered by the action, centered, until tapped or dismissed.
+/* "Read all below/above" (app.js): after a long press, the entry list
+ * item is covered by two actions until tapped or dismissed: the left half
+ * marks the entries below as read, the right half the entries above. data-mark
+ * lists the halves that have unread entries; the other half stays blank.
  * The row keeps its height. Text selection is off so the long press isn't
  * taken by the browser. */
-main > article[data-mark-above] {
+main > article[data-mark] {
     position: relative;
 }
 
-main > article[data-mark-above] > header h2 > a::after {
-    content: "▲ Mark all above as read";
+main > article[data-mark] > header h2 > a::before,
+main > article[data-mark] > header h2 > a::after {
     position: absolute;
-    inset: 0;
+    top: 0;
+    bottom: 0;
     display: flex;
     align-items: center;
     justify-content: center;
+    padding: 0 0.5rem;
+    text-align: center;
     /* A tad toward --fg: lighter on dark themes, darker on light ones. */
     background: color-mix(in srgb, var(--bg), var(--fg) 10%);
     color: color-mix(in srgb, var(--link), var(--fg) 10%);
     font-size: 0.95rem;
     font-weight: 600;
+}
+
+main > article[data-mark] > header h2 > a::before {
+    content: "";
+    left: 0;
+    right: 50%;
+}
+
+main > article[data-mark] > header h2 > a::after {
+    content: "";
+    left: 50%;
+    right: 0;
+}
+
+main > article[data-mark~="below"] > header h2 > a::before {
+    content: "▼ Read all below";
+}
+
+main > article[data-mark~="above"] > header h2 > a::after {
+    content: "▲ Read all above";
 }
 
 @media (pointer: coarse) {
