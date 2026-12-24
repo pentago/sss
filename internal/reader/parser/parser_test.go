@@ -5,6 +5,7 @@ package parser
 
 import (
 	"bytes"
+	ext "github.com/mmcdole/gofeed/extensions"
 	"os"
 	"strings"
 	"testing"
@@ -578,5 +579,24 @@ func TestParseRDFAndCharset(t *testing.T) {
 func TestParseNotAFeed(t *testing.T) {
 	if _, err := ParseFeed("https://example.org/", strings.NewReader("<html><body>hi</body></html>")); err != ErrFeedFormatNotDetected {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestMediaDescriptionLinkPunctuation(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`See https://example.org/path.`, `See <a href="https://example.org/path">https://example.org/path</a>.`},
+		{`Made with Example (https://example.org), thanks`, `Made with Example (<a href="https://example.org">https://example.org</a>), thanks`},
+		{`https://example.org/item-(new)`, `<a href="https://example.org/item-(new)">https://example.org/item-(new)</a>`},
+		{`(https://example.org/item_(new))`, `(<a href="https://example.org/item_(new)">https://example.org/item_(new)</a>)`},
+		{`https://example.org/search?q=(a(b))&page=2`, `<a href="https://example.org/search?q=(a(b))&page=2">https://example.org/search?q=(a(b))&page=2</a>`},
+		{`(see https://example.org/search?q=(a(b))&page=2).`, `(see <a href="https://example.org/search?q=(a(b))&page=2">https://example.org/search?q=(a(b))&page=2</a>).`},
+		{`https://example.org/a,b;c:d!e.html`, `<a href="https://example.org/a,b;c:d!e.html">https://example.org/a,b;c:d!e.html</a>`},
+		{`Read "https://example.org/a?b=c"`, `Read "<a href="https://example.org/a?b=c">https://example.org/a?b=c</a>"`},
+		{`https://example.org/café/`, `<a href="https://example.org/café/">https://example.org/café/</a>`},
+	} {
+		exts := ext.Extensions{"media": {"description": {{Value: tc.in}}}}
+		if got := firstMediaDescription(exts); got != tc.want {
+			t.Errorf("%q: got %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }

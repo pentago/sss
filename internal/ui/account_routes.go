@@ -147,6 +147,7 @@ func (h *handler) renderAccount(w http.ResponseWriter, r *http.Request, name str
 	data["menu"] = "settings"
 	data["apiEnabled"] = !config.Opts.DisableAPI
 	data["webAuthnEnabled"] = config.Opts.WebAuthn
+	data["authProxy"] = config.Opts.AuthProxyHeader != ""
 	data["localAuth"] = !config.Opts.DisableLocalAuth
 	// Settings sub-navigation highlights the first path segment.
 	page, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")

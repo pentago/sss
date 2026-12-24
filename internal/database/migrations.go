@@ -329,4 +329,12 @@ UPDATE integrations SET fever_token_hash = sha256(lower(fever_token)) WHERE feve
 ALTER TABLE integrations DROP COLUMN fever_token;
 CREATE INDEX integrations_fever_token_hash_idx ON integrations(fever_token_hash);
 `,
+	`
+-- Per-feed Gotify is opt-in like ntfy, but feeds of users who already push to
+-- Gotify stay enabled so their notifications keep arriving.
+ALTER TABLE feeds ADD COLUMN gotify_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE feeds ADD COLUMN gotify_token TEXT NOT NULL DEFAULT '';
+UPDATE feeds SET gotify_enabled = 1
+	WHERE user_id IN (SELECT user_id FROM integrations WHERE gotify_enabled);
+`,
 }

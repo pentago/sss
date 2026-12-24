@@ -393,3 +393,18 @@ func TestPageLinks(t *testing.T) {
 		}
 	}
 }
+
+// Only GET requests are remembered for the post-login redirect.
+func TestLoginRedirectURLGetOnly(t *testing.T) {
+	prev := config.Opts
+	config.Opts = &config.Options{BasePath: "/rss"}
+	t.Cleanup(func() { config.Opts = prev })
+	get := httptest.NewRequest(http.MethodGet, "/rss/unread?offset=5", nil)
+	if got, want := loginRedirectURL(get), "/rss/?redirect_url=%2Frss%2Funread%3Foffset%3D5"; got != want {
+		t.Errorf("GET: got %q, want %q", got, want)
+	}
+	post := httptest.NewRequest(http.MethodPost, "/rss/entry/status", nil)
+	if got := loginRedirectURL(post); got != "/rss/" {
+		t.Errorf("POST: got %q, want /rss/", got)
+	}
+}

@@ -5,8 +5,12 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
+	"mime"
 	"net/http"
 
+	"sss/internal/http/response"
 	"sss/internal/storage"
 	"sss/internal/worker"
 )
@@ -78,4 +82,19 @@ func NewHandler(store *storage.Storage, pool *worker.Pool) http.Handler {
 	mux.HandleFunc("DELETE /v1/api-keys/{apiKeyID}", handler.deleteAPIKeyHandler)
 
 	return middleware.withCORSHeaders(middleware.validateAPIKeyAuth(middleware.validateBasicAuth(mux)))
+}
+
+// decodeJSONBody decodes a JSON request body into target and reports whether it succeeded.
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, target any) bool {
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/json" {
+		response.JSONUnsupportedMediaType(w, r, errors.New(`the Content-Type header must be "application/json"`))
+		return false
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(target); err != nil {
+		response.JSONBadRequest(w, r, err)
+		return false
+	}
+
+	return true
 }

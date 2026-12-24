@@ -332,7 +332,7 @@ func resetPassword(store *storage.Storage, username, password string) {
 	if user == nil {
 		fatal(errors.New("user not found"))
 	}
-	check(validator.ValidateUserModification(store, user.ID, &model.UserModificationRequest{Password: &password}))
+	check(validator.ValidateUserModification(store, user, &model.UserModificationRequest{Password: &password}))
 	user.Password = password
 	check(store.UpdateUser(user))
 	check(store.RemoveUserWebSessionsExcept(user.ID, ""))

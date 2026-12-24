@@ -96,7 +96,7 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	if password != "" {
 		changes.Password = &password
 	}
-	err := validator.ValidateUserModification(h.store, selected.ID, changes)
+	err := validator.ValidateUserModification(h.store, selected, changes)
 	if err == nil && password != r.FormValue("confirmation") {
 		err = errors.New("Passwords are not the same.")
 	}
@@ -107,6 +107,10 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.store.UpdateUser(&updated); err != nil {
+		response.HTMLServerError(w, r, err)
+		return
+	}
+	if err := h.store.SetUserAdmin(selected.ID, updated.IsAdmin); err != nil {
 		response.HTMLServerError(w, r, err)
 		return
 	}

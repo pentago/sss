@@ -131,3 +131,32 @@ func setOptions(t *testing.T, environ ...string) {
 		config.Opts = previousOptions
 	})
 }
+
+// sss: upstream also asserts the transport types; here we assert the behavior.
+func TestBlockPrivateNetworksDisablesKeepAlives(t *testing.T) {
+	client := NewClientWithOptions(Options{Timeout: 5 * time.Second, BlockPrivateNetworks: true})
+	limited, ok := client.Transport.(*limitedBodyTransport)
+	if !ok {
+		t.Fatalf("Expected *limitedBodyTransport, got %T", client.Transport)
+	}
+	transport, ok := limited.transport.(*http.Transport)
+	if !ok || !transport.DisableKeepAlives {
+		t.Fatal("Expected keep-alives to be disabled on the per-client transport")
+	}
+}
+
+func TestResponseBodyIsLimited(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(make([]byte, maxResponseBodySize+1))
+	}))
+	defer server.Close()
+
+	resp, err := NewClientWithOptions(Options{Timeout: 5 * time.Second}).Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Fatal("Expected an error reading a body above the limit")
+	}
+}

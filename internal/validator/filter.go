@@ -5,34 +5,30 @@ package validator
 
 import (
 	"fmt"
-	"slices"
 	"strings"
+
+	"sss/internal/reader/filter"
 )
 
-// IsValidFilterRules validates entry filter rules ("FieldName=RegEx" per line); filterType is "block" or "keep".
+// IsValidFilterRules validates block or keep filter rules the way the filter applies them; filterType is "block" or "keep".
 func IsValidFilterRules(filterEntryRules string, filterType string) error {
-	fieldNames := []string{"EntryTitle", "EntryURL", "EntryCommentsURL", "EntryContent", "EntryAuthor", "EntryTag", "EntryDate"}
-	kind := strings.ToUpper(filterType[:1]) + filterType[1:]
-
-	for i, rule := range strings.Split(filterEntryRules, "\n") {
-		idx := slices.IndexFunc(fieldNames, func(fieldName string) bool { return strings.HasPrefix(rule, fieldName) })
-		if idx == -1 {
-			return fmt.Errorf("Invalid %s rule: rule #%d is missing a valid field name (Options: '%s')", kind, i+1, strings.Join(fieldNames, "', '"))
-		}
-		fieldRegEx, _ := strings.CutPrefix(rule, fieldNames[idx])
-
-		fieldRegEx, found := strings.CutPrefix(fieldRegEx, "=")
-		if !found {
-			return fmt.Errorf("Invalid %s rule: rule #%d's pattern is required to be separated by a '='", kind, i+1)
-		}
-
-		if fieldRegEx == "" {
-			return fmt.Errorf("Invalid %s rule: rule #%d's pattern is not provided", kind, i+1)
-		}
-
-		if !IsValidRegex(fieldRegEx) {
-			return fmt.Errorf("Invalid %s rule: rule #%d's pattern is not a valid regex", kind, i+1)
-		}
+	ruleErrors := filter.ValidateRules(filterEntryRules)
+	if len(ruleErrors) == 0 {
+		return nil
 	}
-	return nil
+
+	kind := strings.ToUpper(filterType[:1]) + filterType[1:]
+	ruleError := ruleErrors[0]
+	switch ruleError.Kind {
+	case filter.RuleErrMissingSeparator:
+		return fmt.Errorf("Invalid %s rule: rule #%d's pattern is required to be separated by a '='", kind, ruleError.Line)
+	case filter.RuleErrEmptyPattern:
+		return fmt.Errorf("Invalid %s rule: rule #%d's pattern is not provided", kind, ruleError.Line)
+	case filter.RuleErrInvalidRegex:
+		return fmt.Errorf("Invalid %s rule: rule #%d's pattern is not a valid regex", kind, ruleError.Line)
+	case filter.RuleErrInvalidDate:
+		return fmt.Errorf("Invalid %s rule: rule #%d's pattern is not a valid date filter (future, before:YYYY-MM-DD, after:YYYY-MM-DD, between:YYYY-MM-DD,YYYY-MM-DD or max-age:30d)", kind, ruleError.Line)
+	default:
+		return fmt.Errorf("Invalid %s rule: rule #%d is missing a valid field name (Options: '%s')", kind, ruleError.Line, strings.Join(filter.FieldNames(), "', '"))
+	}
 }

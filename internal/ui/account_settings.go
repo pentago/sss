@@ -96,7 +96,7 @@ func (h *handler) updateSettings(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	changes := settingsRequest(r)
 	form := *user
-	err := validator.ValidateUserModification(h.store, user.ID, changes)
+	err := validator.ValidateUserModification(h.store, user, changes)
 	changes.Patch(&form)
 	if err != nil {
 		h.renderSettings(w, r, &form, err.Error())

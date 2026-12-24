@@ -104,7 +104,7 @@ func TestDefaults(t *testing.T) {
 	if o.YouTubeEmbedDomain != "www.youtube-nocookie.com" || !strings.HasPrefix(o.HTTPClientUserAgent, "Mozilla/5.0 (compatible; sss/") {
 		t.Errorf("derived: %q %q", o.YouTubeEmbedDomain, o.HTTPClientUserAgent)
 	}
-	if o.HTTPClientProxy != nil || o.TrustedReverseProxyNetworks != nil {
+	if o.HTTPClientProxy != nil || o.MediaProxyHTTPClientProxy != nil || o.TrustedReverseProxyNetworks != nil {
 		t.Errorf("unset values: %v %v", o.HTTPClientProxy, o.TrustedReverseProxyNetworks)
 	}
 	if o.PprofListenAddr != "" {
@@ -127,6 +127,7 @@ func TestParseValues(t *testing.T) {
 		"OAUTH2_ADDITIONAL_SCOPES= a, b ,a,,",
 		"MEDIA_PROXY_PRIVATE_KEY=secret",
 		"HTTP_CLIENT_PROXY=http://proxy:3128",
+		"MEDIA_PROXY_HTTP_CLIENT_PROXY=http://media-proxy:3128",
 		"YOUTUBE_EMBED_URL_OVERRIDE=https://yt.example.org/embed/",
 		"UNRELATED=x",
 		"BATCH_SIZE=1",
@@ -150,7 +151,7 @@ func TestParseValues(t *testing.T) {
 	if !slices.Equal(o.OAuth2AdditionalScopes, []string{"a", "b"}) {
 		t.Errorf("list: %v", o.OAuth2AdditionalScopes)
 	}
-	if string(o.MediaProxyPrivateKey) != "secret" || o.HTTPClientProxy.Host != "proxy:3128" || o.YouTubeEmbedDomain != "yt.example.org" {
+	if string(o.MediaProxyPrivateKey) != "secret" || o.HTTPClientProxy.Host != "proxy:3128" || o.MediaProxyHTTPClientProxy.Host != "media-proxy:3128" || o.YouTubeEmbedDomain != "yt.example.org" {
 		t.Errorf("values: %q %v %q", o.MediaProxyPrivateKey, o.HTTPClientProxy, o.YouTubeEmbedDomain)
 	}
 }
@@ -207,6 +208,12 @@ func TestInvalidValues(t *testing.T) {
 		"BASE_URL=example.com/app",
 		"BATCH_SIZE=0",
 		"BATCH_SIZE=abc",
+		"CLEANUP_ARCHIVE_READ_DAYS=never",
+		"CLEANUP_ARCHIVE_READ_DAYS=-2",
+		"CLEANUP_ARCHIVE_UNREAD_DAYS=never",
+		"CLEANUP_ARCHIVE_UNREAD_DAYS=-2",
+		"CLEANUP_REMOVE_SESSIONS_DAYS=never",
+		"CLEANUP_REMOVE_SESSIONS_DAYS=0",
 		"POLLING_LIMIT_PER_HOST=-1",
 		"FORCE_REFRESH_INTERVAL=0",
 		"HTTPS=maybe",

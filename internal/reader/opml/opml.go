@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -22,6 +23,9 @@ import (
 )
 
 const sssNamespace = "https://github.com/pentago/sss/opml"
+
+// ErrInvalidDocument is returned when the OPML document cannot be parsed.
+var ErrInvalidDocument = errors.New("opml: invalid document")
 
 type document struct {
 	XMLName      xml.Name  `xml:"opml"`
@@ -71,6 +75,10 @@ func (o *outline) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	if err := d.DecodeElement((*plain)(o), &start); err != nil {
 		return err
 	}
+	o.Title = strings.TrimSpace(o.Title)
+	o.Text = strings.TrimSpace(o.Text)
+	o.FeedURL = strings.TrimSpace(o.FeedURL)
+	o.SiteURL = strings.TrimSpace(o.SiteURL)
 	for _, attr := range start.Attr {
 		if attr.Name.Space != sssNamespace {
 			continue
@@ -116,7 +124,7 @@ func (o *outline) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 		if target != nil {
 			b, err := strconv.ParseBool(v)
 			if err != nil {
-				return fmt.Errorf("opml: invalid sss attribute %q: %w", attr.Name.Local, err)
+				return fmt.Errorf("invalid sss attribute %q: %w", attr.Name.Local, err)
 			}
 			*target = b
 		}
@@ -133,7 +141,11 @@ func Parse(r io.Reader) ([]*model.Feed, error) {
 	decoder.Strict = false
 	decoder.CharsetReader = charset.NewReaderLabel
 	if err := decoder.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("opml: unable to parse document: %w", err)
+		// The decoder reaches the end of the input without finding the root element, e.g. for an empty body.
+		if errors.Is(err, io.EOF) {
+			err = errors.New("no opml element found")
+		}
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDocument, err)
 	}
 	return feedsFromOutlines(doc.Outlines, ""), nil
 }
@@ -141,7 +153,7 @@ func Parse(r io.Reader) ([]*model.Feed, error) {
 func feedsFromOutlines(outlines []outline, category string) []*model.Feed {
 	var feeds []*model.Feed
 	for _, o := range outlines {
-		if strings.TrimSpace(o.FeedURL) == "" {
+		if o.FeedURL == "" {
 			// Nested categories are flattened into the nearest named parent.
 			feeds = append(feeds, feedsFromOutlines(o.Outlines, cmp.Or(o.Title, o.Text, o.SiteURL))...)
 			continue

@@ -232,7 +232,11 @@ func (h *handler) updateEntriesStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) toggleStarred(w http.ResponseWriter, r *http.Request) {
-	if err := h.store.ToggleStarred(request.UserID(r), request.RouteInt64Param(r, "entryID")); err != nil {
+	err := h.store.ToggleStarred(request.UserID(r), request.RouteInt64Param(r, "entryID"))
+	if errors.Is(err, storage.ErrEntryNotFound) {
+		response.HTMLNotFound(w, r)
+		return
+	} else if err != nil {
 		response.HTMLServerError(w, r, err)
 		return
 	}

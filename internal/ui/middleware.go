@@ -74,7 +74,7 @@ func (h *handler) withSession(next http.Handler) http.Handler {
 		persisted := session != nil
 		if session == nil {
 			if !public {
-				response.HTMLRedirect(w, r, loginRedirectURL(r.RequestURI))
+				response.HTMLRedirect(w, r, loginRedirectURL(r))
 				return
 			}
 			var secret string
@@ -93,7 +93,7 @@ func (h *handler) withSession(next http.Handler) http.Handler {
 
 		r = h.withUser(r, session)
 		if !request.IsAuthenticated(r) && !public {
-			response.HTMLRedirect(w, r, loginRedirectURL(r.RequestURI))
+			response.HTMLRedirect(w, r, loginRedirectURL(r))
 			return
 		}
 		if user := currentUser(r); user != nil {
@@ -102,7 +102,7 @@ func (h *handler) withSession(next http.Handler) http.Handler {
 			// The session points to a deleted user.
 			session.ClearUser()
 			if !public {
-				response.HTMLRedirect(w, r, loginRedirectURL(r.RequestURI))
+				response.HTMLRedirect(w, r, loginRedirectURL(r))
 				h.saveSession(session)
 				return
 			}
@@ -236,6 +236,11 @@ func isSessionStartRoute(r *http.Request) bool {
 	return false
 }
 
-func loginRedirectURL(requestURI string) string {
-	return config.Opts.BasePath + "/?" + url.Values{"redirect_url": {requestURI}}.Encode()
+// loginRedirectURL builds the login page URL, remembering the requested page for GET requests only
+// (returning to a POST-only URL after login would give a 405).
+func loginRedirectURL(r *http.Request) string {
+	if r.Method != http.MethodGet {
+		return config.Opts.BasePath + "/"
+	}
+	return config.Opts.BasePath + "/?" + url.Values{"redirect_url": {r.RequestURI}}.Encode()
 }

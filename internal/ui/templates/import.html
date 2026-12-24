@@ -1,6 +1,9 @@
 {{define "content"}}
 <h1>Import</h1>
-<form method="post" action="{{route "/upload"}}" enctype="multipart/form-data">
+{{with .skippedFeeds}}<section role="alert"><p>Some feeds could not be imported:</p>
+<ul>{{range .}}<li>{{.FeedURL}}: {{.Reason}}</li>
+{{end}}</ul></section>
+{{end}}<form method="post" action="{{route "/upload"}}" enctype="multipart/form-data">
 <fieldset><legend>Upload an OPML file</legend>
 <label>OPML file <input type="file" name="file" accept=".opml,.xml,text/xml,application/xml,text/x-opml" required></label>
 </fieldset>

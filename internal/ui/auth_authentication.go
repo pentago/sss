@@ -78,7 +78,7 @@ func (h *handler) updateAuthentication(w http.ResponseWriter, r *http.Request) {
 		}
 		changes.Password = &password
 	}
-	if err := validator.ValidateUserModification(h.store, user.ID, changes); err != nil {
+	if err := validator.ValidateUserModification(h.store, user, changes); err != nil {
 		h.renderAuthentication(w, r, username, err.Error())
 		return
 	}

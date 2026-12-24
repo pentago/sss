@@ -51,6 +51,8 @@ type Feed struct {
 	DisableHTTP2                bool      `json:"disable_http2"`
 	PushoverEnabled             bool      `json:"pushover_enabled"`
 	NtfyEnabled                 bool      `json:"ntfy_enabled"`
+	GotifyEnabled               bool      `json:"gotify_enabled"`
+	GotifyToken                 string    `json:"gotify_token"`
 	Crawler                     bool      `json:"crawler"`
 	IgnoreEntryUpdates          bool      `json:"ignore_entry_updates"`
 	AppriseServiceURLs          string    `json:"apprise_service_urls"`

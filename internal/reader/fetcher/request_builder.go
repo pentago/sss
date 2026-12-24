@@ -48,6 +48,8 @@ type RequestBuilder struct {
 	disableHTTP2       bool
 	disableCompression bool
 	feedProxyURL       string
+	ownProxy           bool     // appProxyURL replaces config.Opts.HTTPClientProxy.
+	appProxyURL        *url.URL // nil with ownProxy means no proxy.
 }
 
 // NewRequestBuilder returns a builder with the configured HTTP client timeout
@@ -131,6 +133,13 @@ func (r *RequestBuilder) UseCustomApplicationProxyURL(value bool) *RequestBuilde
 	return r
 }
 
+// WithApplicationProxyURL makes the request use proxyURL (or no proxy when nil)
+// instead of config.Opts.HTTPClientProxy.
+func (r *RequestBuilder) WithApplicationProxyURL(proxyURL *url.URL) *RequestBuilder {
+	r.ownProxy, r.appProxyURL = true, proxyURL
+	return r
+}
+
 // WithCustomFeedProxyURL sets a per-feed proxy; it wins over the application proxy.
 func (r *RequestBuilder) WithCustomFeedProxyURL(proxyURL string) *RequestBuilder {
 	r.feedProxyURL = proxyURL
@@ -176,6 +185,8 @@ func (r *RequestBuilder) ExecuteRequest(requestURL string) (*http.Response, erro
 		if proxyURL, err = url.Parse(r.feedProxyURL); err != nil {
 			return nil, fmt.Errorf("fetcher: invalid feed proxy URL %q: %w", r.feedProxyURL, err)
 		}
+	case r.ownProxy:
+		proxyURL = r.appProxyURL
 	case r.useClientProxy && config.Opts != nil:
 		proxyURL = config.Opts.HTTPClientProxy
 	}

@@ -5,7 +5,6 @@ package api
 
 import (
 	"context"
-	json_parser "encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -24,8 +23,7 @@ func (h *handler) createFeedHandler(w http.ResponseWriter, r *http.Request) {
 	userID := request.UserID(r)
 
 	var feedCreationRequest model.FeedCreationRequest
-	if err := json_parser.NewDecoder(r.Body).Decode(&feedCreationRequest); err != nil {
-		response.JSONBadRequest(w, r, err)
+	if !decodeJSONBody(w, r, &feedCreationRequest) {
 		return
 	}
 
@@ -126,8 +124,7 @@ func (h *handler) updateFeedHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var feedModificationRequest model.FeedModificationRequest
-	if err := json_parser.NewDecoder(r.Body).Decode(&feedModificationRequest); err != nil {
-		response.JSONBadRequest(w, r, err)
+	if !decodeJSONBody(w, r, &feedModificationRequest) {
 		return
 	}
 

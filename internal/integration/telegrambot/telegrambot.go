@@ -6,6 +6,7 @@ package telegrambot
 
 import (
 	"fmt"
+	"html"
 	"log/slog"
 	"strconv"
 
@@ -16,16 +17,9 @@ import (
 
 // PushEntry sends one entry to a Telegram chat, optionally with link buttons.
 func PushEntry(feed *model.Feed, entry *model.Entry, botToken, chatID string, topicID *int64, disableWebPagePreview, disableNotification bool, disableButtons bool) error {
-	formattedText := fmt.Sprintf(
-		`<b>%s</b> - <a href=%q>%s</a>`,
-		feed.Title,
-		entry.URL,
-		entry.Title,
-	)
-
 	message := &MessageRequest{
 		ChatID:                chatID,
-		Text:                  formattedText,
+		Text:                  formatMessage(feed, entry),
 		ParseMode:             HTMLFormatting,
 		DisableWebPagePreview: disableWebPagePreview,
 		DisableNotification:   disableNotification,
@@ -63,4 +57,14 @@ func PushEntry(feed *model.Feed, entry *model.Entry, botToken, chatID string, to
 
 	client := NewClient(botToken, chatID)
 	return client.SendMessage(message)
+}
+
+// formatMessage returns the HTML text of the message for the given entry.
+func formatMessage(feed *model.Feed, entry *model.Entry) string {
+	return fmt.Sprintf(
+		`<b>%s</b> - <a href="%s">%s</a>`,
+		html.EscapeString(feed.Title),
+		html.EscapeString(entry.URL),
+		html.EscapeString(entry.Title),
+	)
 }

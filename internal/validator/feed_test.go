@@ -75,3 +75,29 @@ func TestValidateFeedRules(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateFeedSettings(t *testing.T) {
+	tests := []struct {
+		name    string
+		request model.FeedCreationRequest
+		wantErr bool
+	}{
+		{"empty settings", model.FeedCreationRequest{}, false},
+		{"valid settings", model.FeedCreationRequest{BlocklistRules: "(?i)sponsored", KeepFilterEntryRules: "EntryTitle=Go", ScraperRules: "article", ProxyURL: "socks5://127.0.0.1:1080"}, false},
+		{"invalid blocklist regex", model.FeedCreationRequest{BlocklistRules: "["}, true},
+		{"invalid keeplist regex", model.FeedCreationRequest{KeeplistRules: "["}, true},
+		{"invalid URL rewrite rules", model.FeedCreationRequest{URLRewriteRules: "invalid"}, true},
+		{"invalid block filter rules", model.FeedCreationRequest{BlockFilterEntryRules: "Title=foo"}, true},
+		{"invalid keep filter rules", model.FeedCreationRequest{KeepFilterEntryRules: "EntryTitle=["}, true},
+		{"invalid rewrite rules", model.FeedCreationRequest{RewriteRules: "unknown_rule"}, true},
+		{"invalid scraper rules", model.FeedCreationRequest{ScraperRules: "div["}, true},
+		{"invalid proxy URL", model.FeedCreationRequest{ProxyURL: "example.org"}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateFeedSettings(&tc.request); (err != nil) != tc.wantErr {
+				t.Fatalf("expected error %v, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
