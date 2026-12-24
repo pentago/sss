@@ -44,6 +44,11 @@ func ValidateFeedCreation(store Store, userID int64, request *model.FeedCreation
 		return err
 	}
 
+	return ValidateFeedSettings(request)
+}
+
+// ValidateFeedSettings validates the feed creation settings that do not depend on stored data.
+func ValidateFeedSettings(request *model.FeedCreationRequest) error {
 	if err := validateFeedRules(request.ScraperRules, request.RewriteRules, request.URLRewriteRules); err != nil {
 		return err
 	}

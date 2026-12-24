@@ -31,6 +31,8 @@
 {{with .feed}}<details><summary>Notifications</summary><fieldset><legend>Notifications</legend>
 <label>Apprise service URLs <input name="apprise_service_urls" value="{{.AppriseServiceURLs}}" spellcheck="false"></label>
 <label>Webhook URL <input type="url" name="webhook_url" value="{{.WebhookURL}}" spellcheck="false"></label>
+<label><input type="checkbox" name="gotify_enabled" value="1"{{if .GotifyEnabled}} checked{{end}}> Push to Gotify</label>
+<label>Gotify token (empty: account token) <input name="gotify_token" value="{{.GotifyToken}}" spellcheck="false" autocomplete="off"></label>
 <label><input type="checkbox" name="ntfy_enabled" value="1"{{if .NtfyEnabled}} checked{{end}}> Push to ntfy</label>
 <label>ntfy topic <input name="ntfy_topic" value="{{.NtfyTopic}}"></label>
 <label>ntfy priority <input type="number" name="ntfy_priority" min="0" max="5" value="{{.NtfyPriority}}"></label>

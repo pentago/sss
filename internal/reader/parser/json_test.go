@@ -6,6 +6,7 @@ package parser
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"testing"
 	"time"
 
@@ -1132,4 +1133,36 @@ func TestJSON(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestJSONPlainTextLineBreaks(t *testing.T) {
+	data := `{
+		"version": "https://jsonfeed.org/version/1.1",
+		"title": "Example",
+		"home_page_url": "https://example.org/",
+		"items": [
+			{"id": "1", "content_text": "Cats & dogs.\n\nhttps://example.org/cats"},
+			{"id": "2", "summary": "First line\nSecond line"},
+			{"id": "3", "content_html": "<p>First line\nstill the first line</p>"}
+		]
+	}`
+
+	feed, err := ParseFeed("https://example.org/feed.json", strings.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expected := []string{
+		"Cats &amp; dogs.<br><br>https://example.org/cats",
+		"First line<br>Second line",
+		"<p>First line\nstill the first line</p>",
+	}
+	if len(feed.Entries) != len(expected) {
+		t.Fatalf("Expected %d entries, got %d", len(expected), len(feed.Entries))
+	}
+	for i, content := range expected {
+		if feed.Entries[i].Content != content {
+			t.Errorf("Expected %q, got %q", content, feed.Entries[i].Content)
+		}
+	}
 }

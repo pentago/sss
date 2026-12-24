@@ -75,13 +75,20 @@ func TestValidateUserModification(t *testing.T) {
 		{"rename to invalid username", model.UserModificationRequest{Username: new("bad name")}, true},
 	}
 	for _, tc := range tests {
-		if err := ValidateUserModification(nil, 0, &tc.req); (err != nil) != tc.wantErr {
+		if err := ValidateUserModification(nil, &model.User{}, &tc.req); (err != nil) != tc.wantErr {
 			t.Errorf("%s: got %v, wantErr %v", tc.name, err, tc.wantErr)
 		}
 	}
 
+	// sss: upstream fecdf09d — no renames while the auth proxy is enabled.
+	config.Opts.AuthProxyHeader = "Remote-User"
+	if err := ValidateUserModification(nil, &model.User{Username: "alice"}, &model.UserModificationRequest{Username: new("bob")}); err == nil {
+		t.Error("expected rename to be rejected when proxy authentication is enabled")
+	}
+	config.Opts.AuthProxyHeader = ""
+
 	config.Opts.DisableLocalAuth = true
-	if err := ValidateUserModification(nil, 0, &model.UserModificationRequest{Password: new("newpassword")}); err == nil {
+	if err := ValidateUserModification(nil, &model.User{}, &model.UserModificationRequest{Password: new("newpassword")}); err == nil {
 		t.Error("expected password modification to be rejected when local auth is disabled")
 	}
 }

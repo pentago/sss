@@ -21,6 +21,7 @@ import (
 	"sss/internal/http/request"
 	"sss/internal/http/response"
 	"sss/internal/model"
+	"sss/internal/urllib"
 )
 
 // oauth2Provider is the single provider configured by OAUTH2_PROVIDER (google or oidc).
@@ -193,8 +194,12 @@ func (h *handler) oauth2Redirect(w http.ResponseWriter, r *http.Request) {
 		response.HTMLRedirect(w, r, config.Opts.BasePath+"/")
 		return
 	}
+	redirectURL := r.URL.Query().Get("redirect_url")
+	if !urllib.IsRelativePath(redirectURL) {
+		redirectURL = ""
+	}
 	url, state, verifier := provider.authCodeURL()
-	request.WebSession(r).StartOAuth2Flow(state, verifier)
+	request.WebSession(r).StartOAuth2Flow(state, verifier, redirectURL)
 	response.HTMLRedirect(w, r, url)
 }
 
@@ -205,6 +210,7 @@ func (h *handler) oauth2Callback(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	expected := sess.OAuth2State()
 	verifier := sess.OAuth2CodeVerifier()
+	redirectURL := sess.OAuth2RedirectURL()
 	sess.ClearOAuth2Flow()
 	if code == "" || expected == "" || subtle.ConstantTimeCompare([]byte(state), []byte(expected)) == 0 {
 		slog.Warn("Invalid OAuth2 callback: missing code or bad state")
@@ -277,7 +283,7 @@ func (h *handler) oauth2Callback(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if adminMapping && user.IsAdmin != isAdmin {
 		user.IsAdmin = isAdmin
-		if err := h.store.UpdateUser(user); err != nil {
+		if err := h.store.SetUserAdmin(user.ID, isAdmin); err != nil {
 			response.HTMLServerError(w, r, err)
 			return
 		}
@@ -294,7 +300,7 @@ func (h *handler) oauth2Callback(w http.ResponseWriter, r *http.Request) {
 		slog.Int64("user_id", user.ID),
 		slog.String("username", user.Username),
 	)
-	h.login(w, r, user, "")
+	h.login(w, r, user, redirectURL)
 }
 
 func (h *handler) oauth2Unlink(w http.ResponseWriter, r *http.Request) {

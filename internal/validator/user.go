@@ -36,7 +36,7 @@ func ValidateUserCreationWithPassword(store Store, request *model.UserCreationRe
 }
 
 // ValidateUserModification validates user modifications.
-func ValidateUserModification(store Store, userID int64, changes *model.UserModificationRequest) error {
+func ValidateUserModification(store Store, user *model.User, changes *model.UserModificationRequest) error {
 	if changes.Username != nil {
 		if *changes.Username == "" {
 			return errUserMandatoryFields
@@ -44,7 +44,11 @@ func ValidateUserModification(store Store, userID int64, changes *model.UserModi
 		if err := validateUsername(*changes.Username); err != nil {
 			return err
 		}
-		if store.AnotherUserExists(userID, *changes.Username) {
+		// The auth proxy finds the account by username, so a rename would let a user take another person's identity.
+		if config.Opts.AuthProxyHeader != "" && *changes.Username != user.Username {
+			return errors.New("Usernames cannot be changed while proxy authentication is enabled.")
+		}
+		if store.AnotherUserExists(user.ID, *changes.Username) {
 			return errUserAlreadyExists
 		}
 	}

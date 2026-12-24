@@ -19,6 +19,11 @@ type WebAuthnCredential struct {
 	Handle     []byte
 }
 
+// CloneWarning reports whether the passkey's signature counter ever failed to increase.
+func (s WebAuthnCredential) CloneWarning() bool {
+	return s.Credential.Authenticator.CloneWarning
+}
+
 // HandleEncoded returns the hex-encoded user handle.
 func (s WebAuthnCredential) HandleEncoded() string {
 	return hex.EncodeToString(s.Handle)

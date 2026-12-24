@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"math"
 	"net"
 	"net/url"
 	"os"
@@ -76,6 +75,7 @@ type Options struct {
 	MaintenanceMessage                 string
 	MaintenanceMode                    bool
 	MediaProxyCustomURL                *url.URL
+	MediaProxyHTTPClientProxy          *url.URL
 	MediaProxyHTTPClientTimeout        time.Duration
 	MediaProxyMode                     string
 	MediaProxyPrivateKey               []byte // Random when unset.
@@ -199,10 +199,10 @@ func Parse(environ []string) (*Options, error) {
 		CertFile:                           p.str("CERT_FILE", ""),
 		KeyFile:                            p.str("KEY_FILE", ""),
 		CleanupArchiveBatchSize:            p.integer("CLEANUP_ARCHIVE_BATCH_SIZE", "10000", 1),
-		CleanupArchiveReadInterval:         p.duration("CLEANUP_ARCHIVE_READ_DAYS", "60", 24*time.Hour, math.MinInt),
-		CleanupArchiveUnreadInterval:       p.duration("CLEANUP_ARCHIVE_UNREAD_DAYS", "180", 24*time.Hour, math.MinInt),
+		CleanupArchiveReadInterval:         p.duration("CLEANUP_ARCHIVE_READ_DAYS", "60", 24*time.Hour, -1),
+		CleanupArchiveUnreadInterval:       p.duration("CLEANUP_ARCHIVE_UNREAD_DAYS", "180", 24*time.Hour, -1),
 		CleanupFrequency:                   p.duration("CLEANUP_FREQUENCY_HOURS", "24", time.Hour, 1),
-		CleanupRemoveSessionsInterval:      p.duration("CLEANUP_REMOVE_SESSIONS_DAYS", "30", 24*time.Hour, math.MinInt),
+		CleanupRemoveSessionsInterval:      p.duration("CLEANUP_REMOVE_SESSIONS_DAYS", "30", 24*time.Hour, 1),
 		CreateAdmin:                        p.boolean("CREATE_ADMIN", false),
 		DatabasePath:                       p.str("DATABASE_PATH", cmp.Or(xdgPath(p.env["XDG_DATA_HOME"], p.env["HOME"], ".local/share", "sss.db"), "sss.db")),
 		DisableAPI:                         p.boolean("DISABLE_API", false),
@@ -231,6 +231,7 @@ func Parse(environ []string) (*Options, error) {
 		MaintenanceMessage:                 p.str("MAINTENANCE_MESSAGE", "sss is currently under maintenance"),
 		MaintenanceMode:                    p.boolean("MAINTENANCE_MODE", false),
 		MediaProxyCustomURL:                p.url("MEDIA_PROXY_CUSTOM_URL", false),
+		MediaProxyHTTPClientProxy:          p.url("MEDIA_PROXY_HTTP_CLIENT_PROXY", true),
 		MediaProxyHTTPClientTimeout:        p.duration("MEDIA_PROXY_HTTP_CLIENT_TIMEOUT", "120", time.Second, 1),
 		MediaProxyMode:                     p.str("MEDIA_PROXY_MODE", "http-only", "none", "http-only", "all"),
 		MediaProxyPrivateKey:               []byte(p.raw("MEDIA_PROXY_PRIVATE_KEY", "", true)),

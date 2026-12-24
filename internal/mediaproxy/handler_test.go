@@ -98,3 +98,30 @@ func TestServeForcesDownloadForNonMedia(t *testing.T) {
 		}
 	}
 }
+
+func TestServeUsesMediaProxyHTTPClientProxy(t *testing.T) {
+	var proxiedURL string
+	forwardProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A forward proxy receives the absolute URL of the requested resource.
+		proxiedURL = r.URL.String()
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("image bytes"))
+	}))
+	defer forwardProxy.Close()
+
+	// Private networks stay blocked: the configured proxy is trusted even on loopback.
+	var err error
+	if config.Opts, err = config.Parse([]string{"MEDIA_PROXY_PRIVATE_KEY=test", "MEDIA_PROXY_HTTP_CLIENT_PROXY=" + forwardProxy.URL}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The .invalid domain never resolves, so the media can only be fetched through the proxy.
+	const mediaURL = "http://media.invalid/image.png"
+	parts := strings.Split(ProxifyRelativeURL(mediaURL), "/")
+	rec := httptest.NewRecorder()
+	Serve(rec, httptest.NewRequest(http.MethodGet, "/proxy/x/y", nil), parts[2], parts[3])
+
+	if rec.Code != http.StatusOK || proxiedURL != mediaURL || rec.Body.String() != "image bytes" {
+		t.Fatalf("status %d, proxied URL %q, body %q", rec.Code, proxiedURL, rec.Body.String())
+	}
+}

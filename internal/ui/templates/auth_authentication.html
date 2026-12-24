@@ -5,7 +5,7 @@
 <form method="post" action="{{route "/authentication"}}">
   <fieldset>
     <legend>Account</legend>
-    <label>Username <input name="username" value="{{.username}}" autocomplete="username" required></label>
+    <label>Username <input name="username" value="{{.username}}" autocomplete="username" required{{if .authProxy}} readonly{{end}}></label>
   </fieldset>
   <fieldset>
     <legend>Change password</legend>
@@ -35,7 +35,7 @@
     <tbody>
     {{range .credentials}}
       <tr>
-        <td>{{.Name}}</td>
+        <td>{{.Name}}{{if .CloneWarning}} <small role="alert">Warning: this passkey's signature counter did not increase, so it may have been copied.</small>{{end}}</td>
         <td>{{with .AddedOn}}<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "2006-01-02 15:04"}}</time>{{end}}</td>
         <td>{{with .LastSeenOn}}<time datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.Format "2006-01-02 15:04"}}</time>{{end}}</td>
         <td><a href="{{route "/webauthn/%s/rename" .HandleEncoded}}">Rename</a>

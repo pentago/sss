@@ -58,8 +58,7 @@ func integrationFields(i *model.Integration) []any {
 }
 
 // saveEntryIntegrations are the integrations able to save an entry.
-const saveEntryIntegrations = `(instapaper_enabled OR notion_enabled OR linkwarden_enabled OR apprise_enabled OR
-	webhook_enabled OR discord_enabled OR slack_enabled)`
+const saveEntryIntegrations = `(instapaper_enabled OR notion_enabled OR linkwarden_enabled OR webhook_enabled)`
 
 // HasDuplicateFeverUsername checks if another user have the same Fever username.
 func (s *Storage) HasDuplicateFeverUsername(userID int64, feverUsername string) bool {

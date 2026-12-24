@@ -1,6 +1,8 @@
 package fetcher
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -180,5 +182,35 @@ func TestReadBodyTooLarge(t *testing.T) {
 	defer rh.Close()
 	if _, err := rh.ReadBody(10); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Error(err)
+	}
+}
+
+func TestLocalizedErrorWithInvalidCertificate(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	defer server.Close()
+
+	trusted := x509.NewCertPool()
+	trusted.AddCert(server.Certificate())
+
+	tests := map[string]*tls.Config{
+		"expired certificate": {
+			RootCAs: trusted,
+			Time:    func() time.Time { return server.Certificate().NotAfter.Add(time.Hour) },
+		},
+		"unknown authority": {RootCAs: x509.NewCertPool()},
+		"wrong hostname":    {RootCAs: trusted, ServerName: "example.invalid"},
+	}
+
+	for name, tlsConfig := range tests {
+		t.Run(name, func(t *testing.T) {
+			client := &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}}
+			rh := NewResponseHandler(client.Get(server.URL))
+			defer rh.Close()
+
+			err := rh.LocalizedError()
+			if err == nil || !strings.HasPrefix(err.Error(), "fetcher: TLS error:") {
+				t.Errorf("Expected a TLS error, got %v", err)
+			}
+		})
 	}
 }
