@@ -110,7 +110,12 @@ func middleware(next http.Handler) http.Handler {
 
 		start := time.Now()
 		defer func() {
-			slog.Debug("Incoming request",
+			// Slow requests are always logged: debug logging is usually off.
+			level := slog.LevelDebug
+			if time.Since(start) > time.Second {
+				level = slog.LevelWarn
+			}
+			slog.Log(r.Context(), level, "Incoming request",
 				slog.String("client_ip", clientIP),
 				slog.Group("request",
 					slog.String("method", r.Method),
