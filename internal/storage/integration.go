@@ -148,7 +148,7 @@ func (s *Storage) UpdateIntegration(integration *model.Integration) error {
 	args := append(integrationFields(integration), integration.UserID)
 
 	query := `UPDATE integrations SET ` + strings.Join(assignments, ", ") + fmt.Sprintf(` WHERE user_id=$%d`, len(args))
-	if _, err := s.db.Exec(query, args...); err != nil {
+	if _, err := s.wdb.Exec(query, args...); err != nil {
 		return fmt.Errorf("storage: unable to update integration record: %w", err)
 	}
 	return nil

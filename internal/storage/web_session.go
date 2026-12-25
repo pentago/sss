@@ -25,7 +25,7 @@ func (s *Storage) CreateWebSession(session *model.WebSession) error {
 		return fmt.Errorf("storage: unable to serialize web session state: %w", err)
 	}
 
-	err = s.db.QueryRow(`
+	err = s.wdb.QueryRow(`
 		INSERT INTO web_sessions (id, secret_hash, user_id, user_agent, ip, state)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING created_at`,
@@ -81,7 +81,7 @@ func (s *Storage) RotateWebSession(oldID string, session *model.WebSession) erro
 		return fmt.Errorf("storage: unable to serialize web session state: %w", err)
 	}
 
-	err = s.db.QueryRow(`
+	err = s.wdb.QueryRow(`
 		UPDATE web_sessions SET id=$2, secret_hash=$3, user_id=$4, state=$5, created_at=unixepoch()
 		WHERE id=$1
 		RETURNING created_at`,
@@ -103,7 +103,7 @@ func (s *Storage) UpdateWebSession(session *model.WebSession) error {
 		return fmt.Errorf("storage: unable to serialize web session state: %w", err)
 	}
 
-	result, err := s.db.Exec(`UPDATE web_sessions SET user_id=$2, state=$3 WHERE id=$1`, session.ID, session.NullUserID(), string(state))
+	result, err := s.wdb.Exec(`UPDATE web_sessions SET user_id=$2, state=$3 WHERE id=$1`, session.ID, session.NullUserID(), string(state))
 	if err != nil {
 		return fmt.Errorf("storage: unable to update web session: %w", err)
 	}
@@ -115,7 +115,7 @@ func (s *Storage) UpdateWebSession(session *model.WebSession) error {
 
 // RemoveUserWebSession removes a web session for the given user if present.
 func (s *Storage) RemoveUserWebSession(userID int64, sessionID string) error {
-	if _, err := s.db.Exec(`DELETE FROM web_sessions WHERE user_id=$1 AND id=$2`, userID, sessionID); err != nil {
+	if _, err := s.wdb.Exec(`DELETE FROM web_sessions WHERE user_id=$1 AND id=$2`, userID, sessionID); err != nil {
 		return fmt.Errorf("storage: unable to remove this web session: %w", err)
 	}
 	return nil
@@ -124,7 +124,7 @@ func (s *Storage) RemoveUserWebSession(userID int64, sessionID string) error {
 // RemoveUserWebSessionsExcept removes all web sessions of the given user except
 // the one identified by keepSessionID. An empty keepSessionID removes them all.
 func (s *Storage) RemoveUserWebSessionsExcept(userID int64, keepSessionID string) error {
-	if _, err := s.db.Exec(`DELETE FROM web_sessions WHERE user_id=$1 AND id<>$2`, userID, keepSessionID); err != nil {
+	if _, err := s.wdb.Exec(`DELETE FROM web_sessions WHERE user_id=$1 AND id<>$2`, userID, keepSessionID); err != nil {
 		return fmt.Errorf("storage: unable to remove web sessions: %w", err)
 	}
 	return nil
@@ -134,7 +134,7 @@ func (s *Storage) RemoveUserWebSessionsExcept(userID int64, keepSessionID string
 // and anonymous web sessions older than 24 hours.
 func (s *Storage) CleanOldWebSessions(interval time.Duration) (int64, error) {
 	days := max(int64(interval/(24*time.Hour)), 1)
-	result, err := s.db.Exec(`
+	result, err := s.wdb.Exec(`
 		DELETE FROM web_sessions
 		WHERE created_at < unixepoch() - $1 OR (user_id IS NULL AND created_at < unixepoch() - $2)`,
 		days*86400, int64(anonymousWebSessionLifetime/time.Second),
@@ -147,7 +147,7 @@ func (s *Storage) CleanOldWebSessions(interval time.Duration) (int64, error) {
 
 // FlushAllSessions removes all sessions from the database.
 func (s *Storage) FlushAllSessions() error {
-	if _, err := s.db.Exec(`DELETE FROM web_sessions`); err != nil {
+	if _, err := s.wdb.Exec(`DELETE FROM web_sessions`); err != nil {
 		return fmt.Errorf("storage: unable to delete all web sessions: %w", err)
 	}
 	return nil

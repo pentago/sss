@@ -89,7 +89,7 @@ func updateEnclosures(tx *sql.Tx, entry *model.Entry) error {
 
 // UpdateEnclosure persists changes to the given enclosure.
 func (s *Storage) UpdateEnclosure(enclosure *model.Enclosure) error {
-	_, err := s.db.Exec(`
+	_, err := s.wdb.Exec(`
 		UPDATE enclosures SET url=$1, size=$2, mime_type=$3, entry_id=$4, user_id=$5, media_progression=$6
 		WHERE id=$7`,
 		enclosure.URL, enclosure.Size, enclosure.MimeType, enclosure.EntryID, enclosure.UserID, enclosure.MediaProgression, enclosure.ID,

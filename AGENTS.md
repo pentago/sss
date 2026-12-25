@@ -136,6 +136,7 @@ The user unit may be tested live, with the user's approval:
   - Timestamps are INTEGER unix seconds, bound as `time.Time` (the DSN sets `_time_integer_format=unix`) and scanned with `unixTime`/`nullUnixTime`. Use `unixepoch()` in SQL.
   - Booleans are stored as 0/1.
   - Transactions: `Begin` → `defer tx.Rollback()` or `return rollback(tx, err)` → `Commit`. `_txlock=immediate` means every `Begin` takes the write lock.
+  - Two pools (`database.DB`): `s.db` reads, `s.wdb` has one connection and must be used for every `Exec`, `Begin` and `RETURNING` query, so writers wait in Go (a random waiter gets each freed connection, not FIFO) instead of in SQLite's polling busy handler (which starved UI writes behind the refresh workers). `s.db` is `query_only`, so a misrouted write fails in tests. Never call a write method while holding a `Tx`: it would wait forever on the one connection, and `Storage.Ping` (the watchdog) checks both pools so a stuck writer becomes a restart.
   - Case-insensitive lookups rely on the Unicode `lower()` override. Don't replace it with `COLLATE NOCASE`.
 - **Migrations:** `database/migrations.go` is append-only. Never edit an applied entry; the version is stored in `PRAGMA user_version`.
 - **Entries:**

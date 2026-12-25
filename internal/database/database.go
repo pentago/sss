@@ -7,6 +7,7 @@ package database
 import (
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -38,10 +39,25 @@ func init() {
 	})
 }
 
+// DB is a SQLite database with two connection pools. Write has a single
+// connection, so writers wait in Go (database/sql hands a freed connection to a
+// random waiter, not in order) instead of in SQLite's busy handler, which polls
+// and lets a steady stream of short writes starve a waiting one. Read is
+// query_only, so a write sent to it fails instead of bringing the contention back.
+// In WAL mode readers never block on the writer.
+type DB struct {
+	Read, Write *sql.DB
+}
+
+// Close closes both pools.
+func (db *DB) Close() error {
+	return errors.Join(db.Read.Close(), db.Write.Close())
+}
+
 // Open opens the SQLite database at dsn (a file path or file: URI) with the
 // pragmas sss relies on, creating the parent directory of a plain file path.
 // time.Time arguments are stored as unix seconds.
-func Open(dsn string) (*sql.DB, error) {
+func Open(dsn string) (*DB, error) {
 	if !strings.HasPrefix(dsn, "file:") {
 		if err := os.MkdirAll(filepath.Dir(dsn), 0o700); err != nil {
 			return nil, fmt.Errorf("database: unable to create directory: %w", err)
@@ -56,11 +72,19 @@ func Open(dsn string) (*sql.DB, error) {
 	dsn += sep + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)" +
 		"&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_txlock=immediate&_time_integer_format=unix"
 
-	db, err := sql.Open("sqlite", dsn)
+	// The writer connects first: it creates the file and switches it to WAL.
+	write, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("database: unable to open: %w", err)
 	}
-	if err := db.Ping(); err != nil {
+	write.SetMaxOpenConns(1)
+	read, err := sql.Open("sqlite", dsn+"&_pragma=query_only(1)")
+	if err != nil {
+		write.Close()
+		return nil, fmt.Errorf("database: unable to open: %w", err)
+	}
+	db := &DB{Read: read, Write: write}
+	if err := errors.Join(write.Ping(), read.Ping()); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("database: unable to connect: %w", err)
 	}
@@ -68,7 +92,7 @@ func Open(dsn string) (*sql.DB, error) {
 }
 
 // Migrate applies pending migrations, each in its own transaction.
-func Migrate(db *sql.DB) error {
+func Migrate(db *DB) error {
 	current, err := version(db)
 	if err != nil {
 		return err
@@ -80,7 +104,7 @@ func Migrate(db *sql.DB) error {
 	)
 
 	for v := current; v < len(migrations); v++ {
-		tx, err := db.Begin()
+		tx, err := db.Write.Begin()
 		if err != nil {
 			return fmt.Errorf("database: migration v%d: %w", v+1, err)
 		}
@@ -101,7 +125,7 @@ func Migrate(db *sql.DB) error {
 }
 
 // IsSchemaUpToDate reports whether every migration has been applied.
-func IsSchemaUpToDate(db *sql.DB) (bool, error) {
+func IsSchemaUpToDate(db *DB) (bool, error) {
 	current, err := version(db)
 	if err != nil {
 		return false, err
@@ -109,9 +133,9 @@ func IsSchemaUpToDate(db *sql.DB) (bool, error) {
 	return current >= len(migrations), nil
 }
 
-func version(db *sql.DB) (int, error) {
+func version(db *DB) (int, error) {
 	var v int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+	if err := db.Read.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return 0, fmt.Errorf("database: unable to read schema version: %w", err)
 	}
 	return v, nil

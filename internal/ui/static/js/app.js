@@ -12,7 +12,9 @@ addEventListener("pageshow", (event) => {
 // after "Go to top" the previous entry is this same list. Unlike reload(), this
 // starts at the top (the bottom nav's "Read page" would otherwise land at the
 // bottom of the next page); the hash is dropped so a "#top" URL is fetched
-// again instead of only scrolled.
+// again instead of only scrolled. A server error is shown, not silently
+// re-posted (a retry after a 5s lock timeout hid slow writes for 10s+); only a
+// network failure falls back to a normal submit, which shows the browser's error.
 addEventListener("submit", (event) => {
     const form = event.target;
     if (!form.matches('form[action$="/mark-all-as-read"], nav:is([aria-label="Page actions"], [aria-label="Bottom page actions"]) form[action$="/entry/status"]')) return;
@@ -20,7 +22,7 @@ addEventListener("submit", (event) => {
     const next = new URL(form.dataset.redirect || location.href, location.href);
     next.hash = "";
     fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), redirect: "manual" })
-        .then((res) => (res.type === "opaqueredirect" ? location.replace(next) : form.submit()), () => form.submit());
+        .then((res) => (res.type === "opaqueredirect" ? location.replace(next) : alert(`Request failed: ${res.status} ${res.statusText}`)), () => form.submit());
 });
 
 // Long-press the blank part of an entry list item (not a link): the item is
