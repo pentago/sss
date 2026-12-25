@@ -32,14 +32,27 @@ func (h *handler) exportFeedsHandler(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) importFeedsHandler(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
-	if err := feedHandler.ImportOPML(h.store, request.UserID(r), r.Body); err != nil {
-		if errors.Is(err, storage.ErrNoCategory) {
+
+	result, err := feedHandler.ImportOPML(h.store, request.UserID(r), r.Body)
+	if err != nil {
+		switch {
+		case errors.Is(err, opml.ErrInvalidDocument), errors.Is(err, feedHandler.ErrNoFeeds), errors.Is(err, storage.ErrNoCategory):
 			response.JSONBadRequest(w, r, err)
-			return
+		default:
+			response.JSONServerError(w, r, err)
 		}
-		response.JSONServerError(w, r, err)
 		return
 	}
 
-	response.JSONCreated(w, r, importFeedsResponse{Message: "Feeds imported successfully"})
+	skipped := make([]importSkippedFeed, 0, len(result.Skipped))
+	for _, skippedFeed := range result.Skipped {
+		skipped = append(skipped, importSkippedFeed{FeedURL: skippedFeed.FeedURL, Error: skippedFeed.Reason.Error()})
+	}
+
+	response.JSONCreated(w, r, importFeedsResponse{
+		Message:  "Feeds imported successfully",
+		Created:  result.Created,
+		Existing: result.Existing,
+		Skipped:  skipped,
+	})
 }

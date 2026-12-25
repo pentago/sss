@@ -205,12 +205,16 @@ func PushEntries(feed *model.Feed, entries model.Entries, userIntegrations *mode
 		}
 	}
 
-	if userIntegrations.GotifyEnabled {
+	if userIntegrations.GotifyEnabled && feed.GotifyEnabled {
+		gotifyToken := feed.GotifyToken
+		if gotifyToken == "" {
+			gotifyToken = userIntegrations.GotifyToken
+		}
 		log.Debug("Sending new entries to Gotify")
 
 		client := gotify.NewClient(
 			userIntegrations.GotifyURL,
-			userIntegrations.GotifyToken,
+			gotifyToken,
 			userIntegrations.GotifyPriority,
 		)
 

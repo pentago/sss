@@ -61,6 +61,8 @@ func Serve(w http.ResponseWriter, r *http.Request, encodedDigest, encodedURL str
 
 	requestBuilder := fetcher.NewRequestBuilder().
 		WithTimeout(config.Opts.MediaProxyHTTPClientTimeout).
+		// The media's feed is unknown here, so MEDIA_PROXY_HTTP_CLIENT_PROXY replaces "Fetch via proxy".
+		WithApplicationProxyURL(config.Opts.MediaProxyHTTPClientProxy).
 		WithoutCompression() // Compression is not implemented for media proxy requests.
 
 	if referer := rewrite.GetRefererForURL(mediaURL); referer != "" {

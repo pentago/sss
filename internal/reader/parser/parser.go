@@ -21,7 +21,7 @@ import (
 	"sss/internal/urllib"
 )
 
-var textLinkRegex = regexp.MustCompile(`(?mi)(\bhttps?://[^\s]+)`)
+var textLinkRegex = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"().,;:!?'][^\s<>"]*`)
 
 // ErrFeedFormatNotDetected is returned when the document is not a known feed format.
 var ErrFeedFormatNotDetected = errors.New("parser: unable to detect feed format")
@@ -149,9 +149,27 @@ func firstMediaDescription(exts ext.Extensions) string {
 		if e.Attrs["type"] == "html" {
 			return e.Value
 		}
-		return strings.ReplaceAll(textLinkRegex.ReplaceAllString(e.Value, `<a href="${1}">${1}</a>`), "\n", "<br>")
+		content := textLinkRegex.ReplaceAllStringFunc(e.Value, func(match string) string {
+			link := trimLinkPunctuation(match)
+			return `<a href="` + link + `">` + link + `</a>` + match[len(link):]
+		})
+		return strings.ReplaceAll(content, "\n", "<br>")
 	}
 	return ""
+}
+
+// trimLinkPunctuation removes the punctuation that follows a link. A closing
+// parenthesis is removed only when the link does not contain its opening one.
+func trimLinkPunctuation(link string) string {
+	unopened := strings.Count(link, ")") - strings.Count(link, "(")
+	for {
+		link = strings.TrimRight(link, ".,;:!?'")
+		if unopened <= 0 || !strings.HasSuffix(link, ")") {
+			return link
+		}
+		link = link[:len(link)-1]
+		unopened--
+	}
 }
 
 // firstExtValue returns the first non-empty value of prefix:name.

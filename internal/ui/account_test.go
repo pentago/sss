@@ -214,8 +214,7 @@ func TestAboutConfigAdminOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user.IsAdmin = false
-	if err := store.UpdateUser(user); err != nil {
+	if err := store.SetUserAdmin(user.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if body := about(); strings.Contains(body, "Global configuration options") {

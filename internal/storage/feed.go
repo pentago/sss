@@ -260,8 +260,10 @@ func (s *Storage) UpdateFeed(feed *model.Feed) error {
 			pushover_priority=$37,
 			proxy_url=$38,
 			ignore_entry_updates=$39,
-			language=$40
-		WHERE id=$41 AND user_id=$42`,
+			language=$40,
+			gotify_enabled=$41,
+			gotify_token=$42
+		WHERE id=$43 AND user_id=$44`,
 		feed.FeedURL,
 		feed.SiteURL,
 		feed.Title,
@@ -302,6 +304,8 @@ func (s *Storage) UpdateFeed(feed *model.Feed) error {
 		feed.ProxyURL,
 		feed.IgnoreEntryUpdates,
 		feed.Language,
+		feed.GotifyEnabled,
+		feed.GotifyToken,
 		feed.ID,
 		feed.UserID,
 	)

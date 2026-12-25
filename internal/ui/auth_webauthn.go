@@ -158,6 +158,19 @@ func (h *handler) webAuthnLoginFinish(w http.ResponseWriter, r *http.Request) {
 		response.JSONUnauthorized(w, r)
 		return
 	}
+	// Possible sign of authenticator cloning: don't block login, but log it once (the stored flag is never cleared).
+	if validated.Authenticator.CloneWarning && !credential.Credential.Authenticator.CloneWarning {
+		slog.Warn("WebAuthn: signature counter did not increase, the passkey may have been copied",
+			slog.String("client_ip", request.ClientIP(r)),
+			slog.String("user_agent", r.UserAgent()),
+			slog.Int64("user_id", user.ID),
+			slog.String("username", user.Username),
+			slog.String("passkey_name", credential.Name),
+			slog.String("passkey_handle", credential.HandleEncoded()),
+			slog.Uint64("stored_sign_count", uint64(credential.Credential.Authenticator.SignCount)),
+			slog.Uint64("received_sign_count", uint64(parsed.Response.AuthenticatorData.Counter)),
+		)
+	}
 	if err := h.store.WebAuthnSaveLogin(credential.Handle, validated); err != nil {
 		slog.Warn("WebAuthn: unable to persist credential state", slog.Int64("user_id", user.ID), slog.Any("error", err))
 	}

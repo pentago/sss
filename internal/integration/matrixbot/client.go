@@ -93,6 +93,33 @@ func (c *Client) Login(homeServerURL, matrixUsername, matrixPassword string) (*L
 	return &loginResponse, nil
 }
 
+// Logout invalidates an access token, which also removes the device created by Login.
+//
+// Specs: https://spec.matrix.org/v1.8/client-server-api/#post_matrixclientv3logout
+func (c *Client) Logout(homeServerURL, accessToken string) error {
+	endpointURL, err := url.JoinPath(homeServerURL, "/_matrix/client/v3/logout")
+	if err != nil {
+		return fmt.Errorf("matrix: unable to join base URL and path: %w", err)
+	}
+
+	response, err := client.NewRequestBuilder(endpointURL).
+		WithMethod(http.MethodPost).
+		WithHeader("Accept", "application/json").
+		WithHeader("Authorization", "Bearer "+accessToken).
+		WithJSON(struct{}{}).
+		Do()
+	if err != nil {
+		return fmt.Errorf("matrix: unable to send request: %w", err)
+	}
+	defer response.Body.Close()
+
+	if response.StatusCode >= 400 {
+		return fmt.Errorf("matrix: unexpected response from %s status code is %d", urllib.RedactedURL(endpointURL), response.StatusCode)
+	}
+
+	return nil
+}
+
 // SendFormattedTextMessage posts a message with plain and HTML bodies to a room.
 //
 // Specs: https://spec.matrix.org/v1.8/client-server-api/#put_matrixclientv3roomsroomidsendeventtypetxnid

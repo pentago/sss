@@ -46,6 +46,14 @@ func (s *Storage) SetLastLogin(userID int64) error {
 	return nil
 }
 
+// SetUserAdmin sets the admin flag; UpdateUser leaves it alone so stale snapshots cannot revert a role change.
+func (s *Storage) SetUserAdmin(userID int64, isAdmin bool) error {
+	if _, err := s.db.Exec(`UPDATE users SET is_admin=$1 WHERE id=$2`, isAdmin, userID); err != nil {
+		return fmt.Errorf("storage: unable to update admin flag: %w", err)
+	}
+	return nil
+}
+
 // UserExists returns true if a user with the given username exists.
 func (s *Storage) UserExists(username string) bool {
 	var result bool
@@ -104,7 +112,7 @@ func (s *Storage) CreateUser(request *model.UserCreationRequest) (*model.User, e
 	return &user, nil
 }
 
-// UpdateUser updates a user. The password is changed only when user.Password is not empty.
+// UpdateUser updates a user, except the admin flag (see SetUserAdmin). The password is changed only when user.Password is not empty.
 func (s *Storage) UpdateUser(user *model.User) error {
 	user.ExternalFontHosts = strings.TrimSpace(user.ExternalFontHosts)
 
@@ -119,41 +127,40 @@ func (s *Storage) UpdateUser(user *model.User) error {
 	_, err := s.db.Exec(`
 		UPDATE users SET
 			username=lower($1),
-			is_admin=$2,
-			theme=$3,
-			timezone=$4,
-			entry_direction=$5,
-			entry_order=$6,
-			stylesheet=$7,
-			custom_js=$8,
-			external_font_hosts=$9,
-			google_id=$10,
-			openid_connect_id=$11,
-			entries_per_page=$12,
-			gesture_nav=$13,
-			display_mode=$14,
-			default_reading_speed=$15,
-			cjk_reading_speed=$16,
-			default_home_page=$17,
-			categories_sorting_order=$18,
-			block_filter_entry_rules=$19,
-			keep_filter_entry_rules=$20,
-			mark_read_on_view=$21,
-			always_open_external_links=$22,
-			open_external_links_in_new_tab=$23,
-			keyboard_shortcuts=$24,
-			show_reading_time=$25,
-			entry_swipe=$26,
-			mark_read_on_scroll=$27,
-			service_worker=$28,
-			theme_light_hour=$29,
-			theme_dark_hour=$30,
-			global_user_agent=$31,
-			global_crawler=$32,
-			hide_empty_categories=$33,
-			password=CASE WHEN $34 = '' THEN password ELSE $34 END
-		WHERE id=$35`,
-		user.Username, user.IsAdmin, user.Theme, user.Timezone, user.EntryDirection, user.EntryOrder,
+			theme=$2,
+			timezone=$3,
+			entry_direction=$4,
+			entry_order=$5,
+			stylesheet=$6,
+			custom_js=$7,
+			external_font_hosts=$8,
+			google_id=$9,
+			openid_connect_id=$10,
+			entries_per_page=$11,
+			gesture_nav=$12,
+			display_mode=$13,
+			default_reading_speed=$14,
+			cjk_reading_speed=$15,
+			default_home_page=$16,
+			categories_sorting_order=$17,
+			block_filter_entry_rules=$18,
+			keep_filter_entry_rules=$19,
+			mark_read_on_view=$20,
+			always_open_external_links=$21,
+			open_external_links_in_new_tab=$22,
+			keyboard_shortcuts=$23,
+			show_reading_time=$24,
+			entry_swipe=$25,
+			mark_read_on_scroll=$26,
+			service_worker=$27,
+			theme_light_hour=$28,
+			theme_dark_hour=$29,
+			global_user_agent=$30,
+			global_crawler=$31,
+			hide_empty_categories=$32,
+			password=CASE WHEN $33 = '' THEN password ELSE $33 END
+		WHERE id=$34`,
+		user.Username, user.Theme, user.Timezone, user.EntryDirection, user.EntryOrder,
 		user.Stylesheet, user.CustomJS, user.ExternalFontHosts, user.GoogleID, user.OpenIDConnectID,
 		user.EntriesPerPage, user.GestureNav, user.DisplayMode, user.DefaultReadingSpeed, user.CJKReadingSpeed,
 		user.DefaultHomePage, user.CategoriesSortingOrder, user.BlockFilterEntryRules, user.KeepFilterEntryRules,

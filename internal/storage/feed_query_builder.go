@@ -134,7 +134,9 @@ func (f *FeedQueryBuilder) GetFeeds() (model.Feeds, error) {
 			f.pushover_enabled,
 			f.pushover_priority,
 			f.proxy_url,
-			f.ignore_entry_updates
+			f.ignore_entry_updates,
+			f.gotify_enabled,
+			f.gotify_token
 		FROM feeds f
 		LEFT JOIN categories c ON c.id=f.category_id
 		LEFT JOIN feed_icons fi ON fi.feed_id=f.id
@@ -209,6 +211,8 @@ func (f *FeedQueryBuilder) GetFeeds() (model.Feeds, error) {
 			&feed.PushoverPriority,
 			&feed.ProxyURL,
 			&feed.IgnoreEntryUpdates,
+			&feed.GotifyEnabled,
+			&feed.GotifyToken,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("storage: unable to fetch feeds row: %w", err)

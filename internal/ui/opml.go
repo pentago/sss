@@ -50,7 +50,8 @@ func (h *handler) uploadOPML(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 	slog.Info("OPML file uploaded", slog.Int64("user_id", request.UserID(r)), slog.String("file_name", header.Filename), slog.Int64("file_size", header.Size))
-	h.finishImport(w, r, feedHandler.ImportOPML(h.store, request.UserID(r), file))
+	result, err := feedHandler.ImportOPML(h.store, request.UserID(r), file)
+	h.finishImport(w, r, result, err)
 }
 
 func (h *handler) fetchOPML(w http.ResponseWriter, r *http.Request) {
@@ -63,15 +64,29 @@ func (h *handler) fetchOPML(w http.ResponseWriter, r *http.Request) {
 	rh := fetcher.NewResponseHandler(fetcher.NewRequestBuilder().ExecuteRequest(opmlURL))
 	defer rh.Close()
 	err := rh.LocalizedError()
+	var result *feedHandler.OPMLImportResult
 	if err == nil {
-		err = feedHandler.ImportOPML(h.store, request.UserID(r), rh.Body(config.Opts.HTTPClientMaxBodySize))
+		result, err = feedHandler.ImportOPML(h.store, request.UserID(r), rh.Body(config.Opts.HTTPClientMaxBodySize))
 	}
-	h.finishImport(w, r, err)
+	h.finishImport(w, r, result, err)
 }
 
-func (h *handler) finishImport(w http.ResponseWriter, r *http.Request, err error) {
+type skippedOPMLFeed struct {
+	FeedURL string
+	Reason  string
+}
+
+func (h *handler) finishImport(w http.ResponseWriter, r *http.Request, result *feedHandler.OPMLImportResult, err error) {
 	if err != nil {
 		h.render(w, r, "import", map[string]any{"title": "Import", "menu": "feeds", "errorMessage": err.Error()})
+		return
+	}
+	if len(result.Skipped) > 0 {
+		skipped := make([]skippedOPMLFeed, 0, len(result.Skipped))
+		for _, s := range result.Skipped {
+			skipped = append(skipped, skippedOPMLFeed{FeedURL: s.FeedURL, Reason: s.Reason.Error()})
+		}
+		h.render(w, r, "import", map[string]any{"title": "Import", "menu": "feeds", "skippedFeeds": skipped})
 		return
 	}
 	request.WebSession(r).SetSuccessMessage("Feeds imported. They will be refreshed in the background.")

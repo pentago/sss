@@ -60,6 +60,9 @@ func (e *testEnv) do(t *testing.T, method, path, body string) (*http.Response, [
 	t.Helper()
 	req, _ := http.NewRequest(method, e.srv.URL+path, strings.NewReader(body))
 	req.Header.Set("X-Auth-Token", e.token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -433,6 +436,223 @@ func TestRefreshUnknownCategory(t *testing.T) {
 	for _, id := range []int64{math.MaxInt64, category.ID} {
 		if resp, body := env.do(t, "PUT", "/v1/categories/"+itoa(id)+"/refresh", ""); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("refresh of category %d: status = %d: %s", id, resp.StatusCode, body)
+		}
+	}
+}
+
+func TestBasicAuthIsRejectedForBrowserRequestsThatChangeData(t *testing.T) {
+	env := newTestEnv(t)
+
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/v1/categories"},
+		{"PUT", "/v1/users/1"},
+		{"DELETE", "/v1/users/1"},
+	} {
+		for _, origin := range []string{"https://attacker.example", "null"} {
+			t.Run(tc.method+" "+tc.path+" from "+origin, func(t *testing.T) {
+				req, _ := http.NewRequest(tc.method, env.srv.URL+tc.path, nil)
+				req.SetBasicAuth("alice", "secret123")
+				req.Header.Set("Origin", origin)
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusForbidden {
+					t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
+				}
+			})
+		}
+	}
+
+	// Reads, and API keys, are not affected.
+	for _, tc := range []struct {
+		method string
+		auth   func(*http.Request)
+	}{
+		{"GET", func(r *http.Request) { r.SetBasicAuth("alice", "secret123") }},
+		{"HEAD", func(r *http.Request) { r.SetBasicAuth("alice", "secret123") }},
+		{"POST", func(r *http.Request) { r.Header.Set("X-Auth-Token", env.token) }},
+	} {
+		req, _ := http.NewRequest(tc.method, env.srv.URL+"/v1/categories", strings.NewReader(`{"title":"X"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://app.example")
+		tc.auth(req)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusForbidden {
+			t.Errorf("%s with Origin must not be refused", tc.method)
+		}
+	}
+}
+
+func TestDecodeJSONBodyRequiresJSONContentType(t *testing.T) {
+	for _, tc := range []struct {
+		name, contentType, body string
+		wantDecoded             bool
+		wantStatus              int
+	}{
+		{"json", "application/json", `{"title":"news"}`, true, http.StatusOK},
+		{"json with charset", "application/json; charset=utf-8", `{"title":"news"}`, true, http.StatusOK},
+		{"json in mixed case", "Application/JSON", `{"title":"news"}`, true, http.StatusOK},
+		{"missing content type", "", `{"title":"news"}`, false, http.StatusUnsupportedMediaType},
+		{"text/plain", "text/plain", `{"title":"news"}`, false, http.StatusUnsupportedMediaType},
+		{"form", "application/x-www-form-urlencoded", `{"title":"news"}`, false, http.StatusUnsupportedMediaType},
+		{"multipart", "multipart/form-data", `{"title":"news"}`, false, http.StatusUnsupportedMediaType},
+		{"malformed json", "application/json", `{"title":`, false, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/v1/categories", strings.NewReader(tc.body))
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+			rec := httptest.NewRecorder()
+			var target struct {
+				Title string `json:"title"`
+			}
+			if got := decodeJSONBody(rec, req, &target); got != tc.wantDecoded {
+				t.Fatalf("decoded = %v, want %v", got, tc.wantDecoded)
+			}
+			if tc.wantDecoded && target.Title != "news" {
+				t.Errorf("title = %q", target.Title)
+			}
+			if rec.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestJSONEndpointsRefuseOtherContentTypes(t *testing.T) {
+	env := newTestEnv(t)
+	req, _ := http.NewRequest("POST", env.srv.URL+"/v1/categories", strings.NewReader(`{"title":"Tech"}`))
+	req.Header.Set("X-Auth-Token", env.token)
+	req.Header.Set("Content-Type", "text/plain")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusUnsupportedMediaType)
+	}
+	if categories, err := env.store.Categories(env.user.ID); err != nil || len(categories) != 1 {
+		t.Fatalf("no category must be created: %v, %v", categories, err)
+	}
+}
+
+func TestToggleStarredOfMissingEntryIsNotFound(t *testing.T) {
+	env := newTestEnv(t)
+	env.seedFeed(t)
+	for _, path := range []string{"/v1/entries/999999/bookmark", "/v1/entries/999999/star"} {
+		if resp, body := env.do(t, "PUT", path, ""); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status = %d: %s", path, resp.StatusCode, body)
+		}
+	}
+}
+
+func TestEntryEndpointsRejectInvalidScopeIDs(t *testing.T) {
+	env := newTestEnv(t)
+	feed := env.seedFeed(t)
+	category := "/v1/categories/" + itoa(feed.Category.ID) + "/entries"
+	feedPath := "/v1/feeds/" + itoa(feed.ID) + "/entries"
+
+	for _, path := range []string{
+		category + "?feed_id=-1", category + "?feed_id=abc", category + "?feed_id=%zz", category + "?feed_id=&feed_id=-1",
+		feedPath + "?category_id=-1", feedPath + "?category_id=abc", feedPath + "?category_id=%zz", feedPath + "?category_id=&category_id=-1",
+	} {
+		if resp, body := env.do(t, "GET", path, ""); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status = %d: %s", path, resp.StatusCode, body)
+		}
+	}
+
+	// Empty values, and the route's own ID, are ignored; /v1/entries keeps ignoring invalid values.
+	for _, path := range []string{
+		category + "?feed_id=", category + "?category_id=abc", feedPath + "?category_id=", feedPath + "?feed_id=abc",
+		"/v1/entries?feed_id=abc&category_id=-1",
+	} {
+		if resp, body := env.do(t, "GET", path, ""); resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: status = %d: %s", path, resp.StatusCode, body)
+		}
+	}
+}
+
+// importOPML posts an OPML document; POST /v1/import accepts any content type.
+func (e *testEnv) importOPML(t *testing.T, data string) (*http.Response, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest("POST", e.srv.URL+"/v1/import", strings.NewReader(data))
+	req.Header.Set("X-Auth-Token", e.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, body
+}
+
+func TestImportSkipsInvalidFeeds(t *testing.T) {
+	env := newTestEnv(t)
+
+	const data = `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0" xmlns:sss="https://github.com/pentago/sss/opml">
+<body>
+<outline text="  Valid Category  ">
+<outline title="Valid" xmlUrl="  https://example.org/valid.xml  "></outline>
+<outline title="Duplicate" xmlUrl="https://example.org/valid.xml"></outline>
+</outline>
+<outline text="Invalid Category">
+<outline title="Unsupported scheme" xmlUrl="feed://example.org/feed.xml"></outline>
+<outline title="Invalid rule" xmlUrl="https://example.org/invalid-rule.xml" sss:keeplistRules="["></outline>
+</outline>
+</body>
+</opml>`
+
+	resp, body := env.importOPML(t, data)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d: %s", resp.StatusCode, body)
+	}
+	var result struct {
+		Created  int `json:"created"`
+		Existing int `json:"existing"`
+		Skipped  []struct {
+			FeedURL string `json:"feed_url"`
+			Error   string `json:"error"`
+		} `json:"skipped"`
+	}
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Created != 1 || result.Existing != 1 || len(result.Skipped) != 2 {
+		t.Fatalf("unexpected result: %s", body)
+	}
+	for i, want := range []string{"feed://example.org/feed.xml", "https://example.org/invalid-rule.xml"} {
+		if result.Skipped[i].FeedURL != want || result.Skipped[i].Error == "" {
+			t.Errorf("skipped #%d = %+v", i, result.Skipped[i])
+		}
+	}
+
+	categories, err := env.store.Categories(env.user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := map[string]bool{}
+	for _, c := range categories {
+		titles[c.Title] = true
+	}
+	if !titles["Valid Category"] || titles["Invalid Category"] {
+		t.Fatalf("categories = %v", titles)
+	}
+}
+
+func TestImportRejectsInvalidDocuments(t *testing.T) {
+	env := newTestEnv(t)
+	for _, data := range []string{"", "not xml", `<rss version="2.0"><channel></channel></rss>`, `<opml version="2.0"><body></body></opml>`} {
+		if resp, body := env.importOPML(t, data); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("document %q: status = %d: %s", data, resp.StatusCode, body)
 		}
 	}
 }

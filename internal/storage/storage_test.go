@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/hex"
 	"errors"
+	"math"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -105,6 +106,17 @@ func TestUsers(t *testing.T) {
 	}
 	if err := s.CheckPassword("alice", "newsecret"); err != nil {
 		t.Fatal(err)
+	}
+
+	// sss: upstream eb216b44 — UpdateUser from a stale snapshot must not write is_admin.
+	if err := s.SetUserAdmin(user.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateUser(user); err != nil { // user.IsAdmin is still true
+		t.Fatal(err)
+	}
+	if u, err := s.UserByID(user.ID); err != nil || u.IsAdmin {
+		t.Fatal("UpdateUser restored the admin flag from a stale snapshot", u, err)
 	}
 
 	if err := s.SetLastLogin(user.ID); err != nil {
@@ -512,6 +524,10 @@ func TestMarkAsRead(t *testing.T) {
 		t.Fatal("MarkAllAsRead", got)
 	}
 
+	if err := s.ToggleStarred(user.ID, math.MaxInt64); !errors.Is(err, ErrEntryNotFound) {
+		t.Fatal("ToggleStarred of a missing entry", err)
+	}
+
 	if err := s.ToggleStarred(user.ID, a1.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -635,6 +651,7 @@ func TestIntegrations(t *testing.T) {
 	integration.GoogleReaderPassword = mustHash(t, "gr-pass")
 	integration.TelegramBotTopicID = &topic
 	integration.SlackEnabled = true
+	integration.WebhookEnabled = true // sss: Slack alone is notification-only, not a save target.
 	if err := s.UpdateIntegration(integration); err != nil {
 		t.Fatal(err)
 	}
@@ -787,6 +804,18 @@ func TestWebAuthnCredentials(t *testing.T) {
 	if err := s.WebAuthnSaveLogin([]byte("handle"), credential); err != nil {
 		t.Fatal(err)
 	}
+	// sss: upstream 4bbf9a31 — the clone warning is sticky.
+	credential.Authenticator.CloneWarning = true
+	if err := s.WebAuthnSaveLogin([]byte("handle"), credential); err != nil {
+		t.Fatal(err)
+	}
+	credential.Authenticator.CloneWarning = false
+	if err := s.WebAuthnSaveLogin([]byte("handle"), credential); err != nil {
+		t.Fatal(err)
+	}
+	if _, got, err := s.WebAuthnCredentialByHandle([]byte("handle")); err != nil || !got.CloneWarning() {
+		t.Fatal("clone warning was cleared", got, err)
+	}
 	if err := s.WebAuthnUpdateName(user.ID, []byte("handle"), "laptop"); err != nil {
 		t.Fatal("WebAuthnUpdateName", err)
 	}
@@ -840,5 +869,53 @@ func TestCategoryByTitleIgnoresCase(t *testing.T) {
 		if got, err := s.CategoryByTitle(user.ID, title); err != nil || got == nil || got.ID != want {
 			t.Errorf("CategoryByTitle(%q) = %+v, %v; want ID %d", title, got, err, want)
 		}
+	}
+}
+
+func TestRefreshFeedEntriesSkipsUnchangedEntries(t *testing.T) {
+	s := newTestStorage(t)
+	user := mustCreateUser(t, s, "alice")
+	category, _ := s.FirstCategory(user.ID)
+	now := time.Now().Truncate(time.Second)
+
+	entry := newEntry("h1", "Title", "original", now, "tag")
+	entry.Enclosures = model.EnclosureList{{URL: "https://example.org/episode.mp3", MimeType: "audio/mpeg"}}
+	feed := mustCreateFeed(t, s, user.ID, category.ID, "https://example.org/feed", entry)
+
+	// sss: SQLite has no row version (xmin), so count writes with a trigger.
+	if _, err := s.db.Exec(`
+		CREATE TABLE entry_writes (n INTEGER);
+		CREATE TRIGGER count_entry_writes AFTER UPDATE ON entries BEGIN INSERT INTO entry_writes VALUES (1); END`); err != nil {
+		t.Fatal(err)
+	}
+	writes := func() (n int) {
+		t.Helper()
+		if err := s.db.QueryRow(`SELECT count(*) FROM entry_writes`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Unchanged content: no write, but enclosures are still refreshed (removed here).
+	if _, err := s.RefreshFeedEntries(user.ID, feed.ID, model.Entries{newEntry("h1", "Title", "original", now, "tag")}, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := writes(); n != 0 {
+		t.Errorf("unchanged entry was written %d times", n)
+	}
+	var enclosures int
+	if err := s.db.QueryRow(`SELECT count(*) FROM enclosures WHERE user_id=$1`, user.ID).Scan(&enclosures); err != nil || enclosures != 0 {
+		t.Errorf("expected removed enclosure to be deleted, got %d (%v)", enclosures, err)
+	}
+
+	if _, err := s.RefreshFeedEntries(user.ID, feed.ID, model.Entries{newEntry("h1", "Title", "updated", now, "tag")}, true); err != nil {
+		t.Fatal(err)
+	}
+	var content string
+	if err := s.db.QueryRow(`SELECT content FROM entries WHERE feed_id=$1`, feed.ID).Scan(&content); err != nil || content != "updated" {
+		t.Errorf("expected content %q, got %q (%v)", "updated", content, err)
+	}
+	if n := writes(); n != 1 {
+		t.Errorf("changed entry written %d times, want 1", n)
 	}
 }

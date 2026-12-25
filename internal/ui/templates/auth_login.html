@@ -12,6 +12,6 @@
 <p><button type="button" data-webauthn="login" disabled>Sign in with a passkey</button></p>
 {{end}}
 {{if .oauth2}}
-<p><a href="{{route "/oauth2/%s/redirect" .oauth2}}">Sign in with {{.oauth2Name}}</a></p>
+<p><a href="{{route "/oauth2/%s/redirect" .oauth2}}{{if .redirectURL}}?redirect_url={{.redirectURL}}{{end}}">Sign in with {{.oauth2Name}}</a></p>
 {{end}}
 {{end}}

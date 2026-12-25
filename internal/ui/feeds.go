@@ -190,6 +190,7 @@ func (h *handler) updateFeed(w http.ResponseWriter, r *http.Request) {
 	feed.AppriseServiceURLs = f.Get("apprise_service_urls")
 	feed.WebhookURL = f.Get("webhook_url")
 	feed.NtfyTopic = f.Get("ntfy_topic")
+	feed.GotifyToken = f.Get("gotify_token")
 	feed.NtfyPriority, _ = strconv.Atoi(f.Get("ntfy_priority"))
 	feed.PushoverPriority, _ = strconv.Atoi(f.Get("pushover_priority"))
 	checked := func(name string) bool { return f.Get(name) == "1" }
@@ -203,6 +204,7 @@ func (h *handler) updateFeed(w http.ResponseWriter, r *http.Request) {
 	feed.HideGlobally = checked("hide_globally")
 	feed.DisableHTTP2 = checked("disable_http2")
 	feed.NtfyEnabled = checked("ntfy_enabled")
+	feed.GotifyEnabled = checked("gotify_enabled")
 	feed.PushoverEnabled = checked("pushover_enabled")
 
 	if err := validator.ValidateFeedModification(h.store, userID, feed.ID, modification); err != nil {

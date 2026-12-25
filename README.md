@@ -117,6 +117,7 @@ These differ from Miniflux:
 | `DATABASE_MAX_CONNS`, `DATABASE_MIN_CONNS`, `DATABASE_CONNECTION_LIFETIME` | Removed (SQLite) |
 | `METRICS_*` | Same as Miniflux, but metric names start with `sss_` instead of `miniflux_`. |
 | `PPROF_LISTEN_ADDR` | New. Serves Go's `/debug/pprof/` profiles and execution traces on this address (e.g. `127.0.0.1:6060`). Default off. Unauthenticated, so keep it on localhost. See [docs/instrumentation.md](docs/instrumentation.md). |
+| `MEDIA_PROXY_HTTP_CLIENT_PROXY` | Same as Miniflux: proxy URL for media proxy requests. It replaces `HTTP_CLIENT_PROXY` and the per-feed "Fetch via proxy" for them (the media's feed is unknown). Default none. |
 | `HTTP_CLIENT_PROXIES`, `FETCHER_ALLOW_PRIVATE_FEED_PROXY` | Removed |
 | `FETCH_NEBULA_WATCH_TIME`, `FETCH_ODYSEE_WATCH_TIME`, `FETCH_BILIBILI_WATCH_TIME` | Removed (only YouTube watch time is supported) |
 

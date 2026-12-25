@@ -70,8 +70,9 @@ func (s *Storage) createEntry(tx *sql.Tx, entry *model.Entry) error {
 
 // updateEntry updates an entry when a feed is refreshed.
 // The published date is kept: feeds without dates default to now, which would reorder history.
+// entry.ID must be set. Unchanged entries are not written, which spares the FTS triggers.
 func (s *Storage) updateEntry(tx *sql.Tx, entry *model.Entry) error {
-	err := tx.QueryRow(`
+	_, err := tx.Exec(`
 		UPDATE entries SET
 			title=$1,
 			url=$2,
@@ -81,8 +82,17 @@ func (s *Storage) updateEntry(tx *sql.Tx, entry *model.Entry) error {
 			reading_time=$6,
 			tags=$7,
 			language=$8
-		WHERE user_id=$9 AND feed_id=$10 AND hash=$11
-		RETURNING id`,
+		WHERE user_id=$9 AND feed_id=$10 AND hash=$11 AND
+			(
+				title IS NOT $1 OR
+				url IS NOT $2 OR
+				comments_url IS NOT $3 OR
+				content IS NOT $4 OR
+				author IS NOT $5 OR
+				reading_time IS NOT $6 OR
+				tags IS NOT $7 OR
+				language IS NOT $8
+			)`,
 		entry.Title,
 		entry.URL,
 		entry.CommentsURL,
@@ -94,7 +104,7 @@ func (s *Storage) updateEntry(tx *sql.Tx, entry *model.Entry) error {
 		entry.UserID,
 		entry.FeedID,
 		entry.Hash,
-	).Scan(&entry.ID)
+	)
 	if err != nil {
 		return fmt.Errorf("storage: unable to update entry %q: %w", entry.URL, err)
 	}
@@ -182,6 +192,7 @@ func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries
 
 		if entryID > 0 {
 			if updateExistingEntries {
+				entry.ID = entryID
 				err = s.updateEntry(tx, entry)
 			}
 		} else {
@@ -288,7 +299,7 @@ func (s *Storage) ToggleStarred(userID int64, entryID int64) error {
 		return fmt.Errorf("storage: unable to toggle starred flag for entry #%d: %w", entryID, err)
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
-		return errors.New("storage: nothing has been updated")
+		return ErrEntryNotFound
 	}
 	return nil
 }

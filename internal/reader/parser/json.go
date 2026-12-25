@@ -141,9 +141,9 @@ func parseJSON(baseURL string, r io.Reader) (*model.Feed, error) {
 		if v := strings.TrimSpace(item.ContentHTML); v != "" {
 			entry.Content = v
 		} else if v := strings.TrimSpace(item.ContentText); v != "" {
-			entry.Content = html.EscapeString(v)
+			entry.Content = plainTextToHTML(v)
 		} else if v := strings.TrimSpace(item.Summary); v != "" {
-			entry.Content = html.EscapeString(v)
+			entry.Content = plainTextToHTML(v)
 		}
 
 		for _, v := range []string{item.DatePublished, item.DateModified} {
@@ -182,4 +182,9 @@ func parseJSON(baseURL string, r io.Reader) (*model.Feed, error) {
 		feed.Entries = append(feed.Entries, entry)
 	}
 	return feed, nil
+}
+
+// plainTextToHTML escapes text and keeps its line breaks, which browsers would show as spaces.
+func plainTextToHTML(text string) string {
+	return strings.ReplaceAll(html.EscapeString(text), "\n", "<br>")
 }
