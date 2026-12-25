@@ -66,7 +66,7 @@ func (s *Storage) fetchIcon(query string, args ...any) (*model.Icon, error) {
 
 // StoreFeedIcon creates or reuses an icon by hash and associates it with the given feed atomically.
 func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
-	tx, err := s.db.Begin()
+	tx, err := s.wdb.Begin()
 	if err != nil {
 		return fmt.Errorf("storage: unable to start transaction: %w", err)
 	}
@@ -97,7 +97,7 @@ func (s *Storage) StoreFeedIcon(feedID int64, icon *model.Icon) error {
 
 // CleanupOrphanIcons removes icons that are no longer associated with any feed.
 func (s *Storage) CleanupOrphanIcons() (int64, error) {
-	result, err := s.db.Exec(`DELETE FROM icons WHERE NOT EXISTS (SELECT 1 FROM feed_icons WHERE feed_icons.icon_id = icons.id)`)
+	result, err := s.wdb.Exec(`DELETE FROM icons WHERE NOT EXISTS (SELECT 1 FROM feed_icons WHERE feed_icons.icon_id = icons.id)`)
 	if err != nil {
 		return 0, fmt.Errorf("storage: unable to clean orphan icons: %w", err)
 	}

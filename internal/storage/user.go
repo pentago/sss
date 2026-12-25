@@ -40,7 +40,7 @@ func userDest(u *model.User) []any {
 
 // SetLastLogin sets the user's last login timestamp to the current time.
 func (s *Storage) SetLastLogin(userID int64) error {
-	if _, err := s.db.Exec(`UPDATE users SET last_login_at=unixepoch() WHERE id=$1`, userID); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE users SET last_login_at=unixepoch() WHERE id=$1`, userID); err != nil {
 		return fmt.Errorf("storage: unable to update last login date: %w", err)
 	}
 	return nil
@@ -48,7 +48,7 @@ func (s *Storage) SetLastLogin(userID int64) error {
 
 // SetUserAdmin sets the admin flag; UpdateUser leaves it alone so stale snapshots cannot revert a role change.
 func (s *Storage) SetUserAdmin(userID int64, isAdmin bool) error {
-	if _, err := s.db.Exec(`UPDATE users SET is_admin=$1 WHERE id=$2`, isAdmin, userID); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE users SET is_admin=$1 WHERE id=$2`, isAdmin, userID); err != nil {
 		return fmt.Errorf("storage: unable to update admin flag: %w", err)
 	}
 	return nil
@@ -79,7 +79,7 @@ func (s *Storage) CreateUser(request *model.UserCreationRequest) (*model.User, e
 		}
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := s.wdb.Begin()
 	if err != nil {
 		return nil, fmt.Errorf("storage: unable to start transaction: %w", err)
 	}
@@ -124,7 +124,7 @@ func (s *Storage) UpdateUser(user *model.User) error {
 		}
 	}
 
-	_, err := s.db.Exec(`
+	_, err := s.wdb.Exec(`
 		UPDATE users SET
 			username=lower($1),
 			theme=$2,
@@ -216,7 +216,7 @@ func (s *Storage) fetchUser(query string, args ...any) (*model.User, error) {
 
 // RemoveUser deletes a user and all related data.
 func (s *Storage) RemoveUser(userID int64) error {
-	if _, err := s.db.Exec(`DELETE FROM users WHERE id=$1`, userID); err != nil {
+	if _, err := s.wdb.Exec(`DELETE FROM users WHERE id=$1`, userID); err != nil {
 		return fmt.Errorf("storage: unable to remove user #%d: %w", userID, err)
 	}
 	return nil

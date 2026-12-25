@@ -22,7 +22,7 @@ var ErrEntryTombstoned = errors.New("storage: entry is tombstoned")
 
 // UpdateEntryTitleAndContent updates entry title, content and reading time.
 func (s *Storage) UpdateEntryTitleAndContent(entry *model.Entry) error {
-	_, err := s.db.Exec(`UPDATE entries SET title=$1, content=$2, reading_time=$3 WHERE id=$4 AND user_id=$5`,
+	_, err := s.wdb.Exec(`UPDATE entries SET title=$1, content=$2, reading_time=$3 WHERE id=$4 AND user_id=$5`,
 		entry.Title, entry.Content, entry.ReadingTime, entry.ID, entry.UserID)
 	if err != nil {
 		return fmt.Errorf("storage: unable to update entry #%d: %w", entry.ID, err)
@@ -132,7 +132,7 @@ func (s *Storage) InsertEntryForFeed(userID, feedID int64, entry *model.Entry) (
 	entry.UserID = userID
 	entry.FeedID = feedID
 
-	tx, err := s.db.Begin()
+	tx, err := s.wdb.Begin()
 	if err != nil {
 		return false, fmt.Errorf("storage: unable to start transaction: %w", err)
 	}
@@ -180,7 +180,7 @@ func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries
 		entry.UserID = userID
 		entry.FeedID = feedID
 
-		tx, err := s.db.Begin()
+		tx, err := s.wdb.Begin()
 		if err != nil {
 			return nil, fmt.Errorf("storage: unable to start transaction: %w", err)
 		}
@@ -218,7 +218,7 @@ func (s *Storage) RefreshFeedEntries(userID, feedID int64, entries model.Entries
 // deleteEntriesWithTombstones deletes the entries matching where and records
 // tombstones so they are not re-ingested on the next refresh.
 func (s *Storage) deleteEntriesWithTombstones(where string, args ...any) (int64, error) {
-	tx, err := s.db.Begin()
+	tx, err := s.wdb.Begin()
 	if err != nil {
 		return 0, err
 	}
@@ -274,7 +274,7 @@ func (s *Storage) FlushHistory(userID int64) error {
 
 // SetEntriesStatus update the status of the given list of entries.
 func (s *Storage) SetEntriesStatus(userID int64, entryIDs []int64, status string) error {
-	_, err := s.db.Exec(`UPDATE entries SET status=$1, changed_at=unixepoch() WHERE user_id=$2 AND id IN (SELECT value FROM json_each($3))`,
+	_, err := s.wdb.Exec(`UPDATE entries SET status=$1, changed_at=unixepoch() WHERE user_id=$2 AND id IN (SELECT value FROM json_each($3))`,
 		status, userID, jsonArray(entryIDs))
 	if err != nil {
 		return fmt.Errorf("storage: unable to update entries statuses %v: %w", entryIDs, err)
@@ -284,7 +284,7 @@ func (s *Storage) SetEntriesStatus(userID int64, entryIDs []int64, status string
 
 // SetEntriesStarredState updates the starred state for the given list of entries.
 func (s *Storage) SetEntriesStarredState(userID int64, entryIDs []int64, starred bool) error {
-	_, err := s.db.Exec(`UPDATE entries SET starred=$1, changed_at=unixepoch() WHERE user_id=$2 AND id IN (SELECT value FROM json_each($3))`,
+	_, err := s.wdb.Exec(`UPDATE entries SET starred=$1, changed_at=unixepoch() WHERE user_id=$2 AND id IN (SELECT value FROM json_each($3))`,
 		starred, userID, jsonArray(entryIDs))
 	if err != nil {
 		return fmt.Errorf("storage: unable to update the starred state %v: %w", entryIDs, err)
@@ -294,7 +294,7 @@ func (s *Storage) SetEntriesStarredState(userID int64, entryIDs []int64, starred
 
 // ToggleStarred toggles entry starred value.
 func (s *Storage) ToggleStarred(userID int64, entryID int64) error {
-	result, err := s.db.Exec(`UPDATE entries SET starred = NOT starred, changed_at=unixepoch() WHERE user_id=$1 AND id=$2`, userID, entryID)
+	result, err := s.wdb.Exec(`UPDATE entries SET starred = NOT starred, changed_at=unixepoch() WHERE user_id=$1 AND id=$2`, userID, entryID)
 	if err != nil {
 		return fmt.Errorf("storage: unable to toggle starred flag for entry #%d: %w", entryID, err)
 	}
@@ -310,7 +310,7 @@ func (s *Storage) markAsRead(userID int64, condition string, args ...any) error 
 	if condition != "" {
 		query += " AND " + condition
 	}
-	_, err := s.db.Exec(query, append([]any{userID}, args...)...)
+	_, err := s.wdb.Exec(query, append([]any{userID}, args...)...)
 	return err
 }
 
@@ -365,7 +365,7 @@ func (s *Storage) MarkCategoryAsRead(userID, categoryID int64, before time.Time)
 func (s *Storage) EntryShareCode(userID, entryID int64) (shareCode string, created bool, err error) {
 	// A single statement keeps concurrent calls from overwriting each other's code.
 	newShareCode := crypto.GenerateRandomStringHex(20)
-	err = s.db.QueryRow(`
+	err = s.wdb.QueryRow(`
 		UPDATE entries SET
 			share_code = CASE WHEN share_code = '' THEN $1 ELSE share_code END,
 			changed_at = CASE WHEN share_code = '' THEN unixepoch() ELSE changed_at END
@@ -382,7 +382,7 @@ func (s *Storage) EntryShareCode(userID, entryID int64) (shareCode string, creat
 
 // UnshareEntry removes the share code for the given entry.
 func (s *Storage) UnshareEntry(userID int64, entryID int64) error {
-	result, err := s.db.Exec(`
+	result, err := s.wdb.Exec(`
 		UPDATE entries SET
 			share_code = '',
 			changed_at = CASE WHEN share_code <> '' THEN unixepoch() ELSE changed_at END

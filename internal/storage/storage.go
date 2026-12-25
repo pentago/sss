@@ -8,23 +8,30 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"sss/internal/database"
 	"sss/internal/validator"
 )
 
 var _ validator.Store = (*Storage)(nil)
 
 // Storage handles all operations related to the database.
+//
+// db is the read pool. Every statement that writes (Exec, Begin, or a query with
+// RETURNING) must use wdb, the single-connection write pool, or writers go back to
+// contending in SQLite's busy handler. Never call a Storage write method while
+// holding a transaction: wdb has one connection, so it would wait forever.
 type Storage struct {
-	db *sql.DB
+	db, wdb *sql.DB
 }
 
 // New returns a Storage backed by db (see database.Open).
-func New(db *sql.DB) *Storage {
-	return &Storage{db}
+func New(db *database.DB) *Storage {
+	return &Storage{db: db.Read, wdb: db.Write}
 }
 
 // DatabaseVersion returns the SQLite library version.
@@ -36,16 +43,27 @@ func (s *Storage) DatabaseVersion() string {
 	return "SQLite " + version
 }
 
-// Ping checks if the database connection works.
+// Ping checks that both pools work. A write waiting for the single write
+// connection has no timeout, so a leaked Tx or Rows shows up here.
 func (s *Storage) Ping() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return s.db.PingContext(ctx)
+	return errors.Join(s.db.PingContext(ctx), s.wdb.PingContext(ctx))
 }
 
-// DBStats returns the connection pool statistics.
+// DBStats returns the connection pool statistics, summed over the read and write pools.
 func (s *Storage) DBStats() sql.DBStats {
-	return s.db.Stats()
+	r, w := s.db.Stats(), s.wdb.Stats()
+	return sql.DBStats{
+		OpenConnections:   r.OpenConnections + w.OpenConnections,
+		InUse:             r.InUse + w.InUse,
+		Idle:              r.Idle + w.Idle,
+		WaitCount:         r.WaitCount + w.WaitCount,
+		WaitDuration:      r.WaitDuration + w.WaitDuration,
+		MaxIdleClosed:     r.MaxIdleClosed + w.MaxIdleClosed,
+		MaxIdleTimeClosed: r.MaxIdleTimeClosed + w.MaxIdleTimeClosed,
+		MaxLifetimeClosed: r.MaxLifetimeClosed + w.MaxLifetimeClosed,
+	}
 }
 
 // MetricCounts holds the row counts exported by the metrics collector.

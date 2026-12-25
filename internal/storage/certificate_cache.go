@@ -35,7 +35,7 @@ func (c *CertificateCache) Get(ctx context.Context, key string) ([]byte, error) 
 
 // Put stores data in the cache under key.
 func (c *CertificateCache) Put(ctx context.Context, key string, data []byte) error {
-	_, err := c.storage.db.ExecContext(ctx, `
+	_, err := c.storage.wdb.ExecContext(ctx, `
 		INSERT INTO acme_cache (key, data, updated_at) VALUES ($1, $2, unixepoch())
 		ON CONFLICT (key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`, key, data)
 	return err
@@ -43,6 +43,6 @@ func (c *CertificateCache) Put(ctx context.Context, key string, data []byte) err
 
 // Delete removes key from the cache; a missing key is not an error.
 func (c *CertificateCache) Delete(ctx context.Context, key string) error {
-	_, err := c.storage.db.ExecContext(ctx, `DELETE FROM acme_cache WHERE key=$1`, key)
+	_, err := c.storage.wdb.ExecContext(ctx, `DELETE FROM acme_cache WHERE key=$1`, key)
 	return err
 }

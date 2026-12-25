@@ -13,7 +13,7 @@ import (
 
 // AddWebAuthnCredential stores a new passkey of the user.
 func (s *Storage) AddWebAuthnCredential(userID int64, handle []byte, credential *webauthn.Credential) error {
-	_, err := s.db.Exec(`
+	_, err := s.wdb.Exec(`
 		INSERT INTO webauthn_credentials
 			(handle, cred_id, user_id, public_key, attestation_type, aaguid, sign_count, clone_warning, backup_eligible, backup_state)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
@@ -88,7 +88,7 @@ func (s *Storage) WebAuthnCredentialsByUserID(userID int64) ([]model.WebAuthnCre
 // WebAuthnSaveLogin writes back the per-assertion fields (sign count, clone warning, backup state, BE) the WebAuthn spec requires after every successful login.
 func (s *Storage) WebAuthnSaveLogin(handle []byte, credential *webauthn.Credential) error {
 	// OR so a concurrent login with the same passkey can't clear the flag.
-	_, err := s.db.Exec(`
+	_, err := s.wdb.Exec(`
 		UPDATE webauthn_credentials
 		SET last_seen_on=unixepoch(), sign_count=$1, clone_warning=webauthn_credentials.clone_warning OR $2, backup_eligible=$3, backup_state=$4
 		WHERE handle=$5`,
@@ -106,7 +106,7 @@ func (s *Storage) WebAuthnSaveLogin(handle []byte, credential *webauthn.Credenti
 
 // WebAuthnUpdateName renames a passkey of the user.
 func (s *Storage) WebAuthnUpdateName(userID int64, handle []byte, name string) error {
-	if _, err := s.db.Exec(`UPDATE webauthn_credentials SET name=$1 WHERE handle=$2 AND user_id=$3`, name, handle, userID); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE webauthn_credentials SET name=$1 WHERE handle=$2 AND user_id=$3`, name, handle, userID); err != nil {
 		return fmt.Errorf("storage: unable to update name for webauthn credential: %w", err)
 	}
 	return nil
@@ -114,12 +114,12 @@ func (s *Storage) WebAuthnUpdateName(userID int64, handle []byte, name string) e
 
 // DeleteCredentialByHandle removes a passkey of the user.
 func (s *Storage) DeleteCredentialByHandle(userID int64, handle []byte) error {
-	_, err := s.db.Exec(`DELETE FROM webauthn_credentials WHERE user_id=$1 AND handle=$2`, userID, handle)
+	_, err := s.wdb.Exec(`DELETE FROM webauthn_credentials WHERE user_id=$1 AND handle=$2`, userID, handle)
 	return err
 }
 
 // DeleteAllWebAuthnCredentialsByUserID removes all passkeys of the user.
 func (s *Storage) DeleteAllWebAuthnCredentialsByUserID(userID int64) error {
-	_, err := s.db.Exec(`DELETE FROM webauthn_credentials WHERE user_id=$1`, userID)
+	_, err := s.wdb.Exec(`DELETE FROM webauthn_credentials WHERE user_id=$1`, userID)
 	return err
 }

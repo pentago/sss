@@ -138,7 +138,7 @@ func (s *Storage) FeedByID(userID, feedID int64) (*model.Feed, error) {
 // CreateFeed creates a new feed and stores its entries as unread, skipping
 // entries whose hash already exists or is tombstoned.
 func (s *Storage) CreateFeed(feed *model.Feed) error {
-	err := s.db.QueryRow(`
+	err := s.wdb.QueryRow(`
 		INSERT INTO feeds (
 			feed_url,
 			site_url,
@@ -219,7 +219,7 @@ func (s *Storage) CreateFeed(feed *model.Feed) error {
 
 // UpdateFeed updates an existing feed.
 func (s *Storage) UpdateFeed(feed *model.Feed) error {
-	_, err := s.db.Exec(`
+	_, err := s.wdb.Exec(`
 		UPDATE feeds SET
 			feed_url=$1,
 			site_url=$2,
@@ -317,7 +317,7 @@ func (s *Storage) UpdateFeed(feed *model.Feed) error {
 
 // UpdateFeedError persists the parsing error fields for the given feed.
 func (s *Storage) UpdateFeedError(feed *model.Feed) error {
-	_, err := s.db.Exec(`
+	_, err := s.wdb.Exec(`
 		UPDATE feeds SET parsing_error_msg=$1, parsing_error_count=$2, checked_at=$3, next_check_at=$4
 		WHERE id=$5 AND user_id=$6`,
 		feed.ParsingErrorMsg, feed.ParsingErrorCount, feed.CheckedAt, feed.NextCheckAt, feed.ID, feed.UserID,
@@ -330,7 +330,7 @@ func (s *Storage) UpdateFeedError(feed *model.Feed) error {
 
 // RemoveFeed removes the given feed along with its entries and enclosures.
 func (s *Storage) RemoveFeed(userID, feedID int64) error {
-	if _, err := s.db.Exec(`DELETE FROM feeds WHERE id=$1 AND user_id=$2`, feedID, userID); err != nil {
+	if _, err := s.wdb.Exec(`DELETE FROM feeds WHERE id=$1 AND user_id=$2`, feedID, userID); err != nil {
 		return fmt.Errorf("storage: unable to delete feed #%d: %w", feedID, err)
 	}
 	return nil
@@ -338,12 +338,12 @@ func (s *Storage) RemoveFeed(userID, feedID int64) error {
 
 // ResetFeedErrors clears the parsing error fields for all feeds.
 func (s *Storage) ResetFeedErrors() error {
-	_, err := s.db.Exec(`UPDATE feeds SET parsing_error_count=0, parsing_error_msg=''`)
+	_, err := s.wdb.Exec(`UPDATE feeds SET parsing_error_count=0, parsing_error_msg=''`)
 	return err
 }
 
 // ResetNextCheckAt schedules all feeds to be checked immediately.
 func (s *Storage) ResetNextCheckAt() error {
-	_, err := s.db.Exec(`UPDATE feeds SET next_check_at=unixepoch()`)
+	_, err := s.wdb.Exec(`UPDATE feeds SET next_check_at=unixepoch()`)
 	return err
 }

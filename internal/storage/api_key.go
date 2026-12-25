@@ -29,7 +29,7 @@ func (s *Storage) APIKeyExists(userID int64, description string) bool {
 
 // SetAPIKeyUsedTimestamp updates the last used date of an API Key.
 func (s *Storage) SetAPIKeyUsedTimestamp(userID int64, token string) error {
-	if _, err := s.db.Exec(`UPDATE api_keys SET last_used_at=unixepoch() WHERE user_id=$1 AND token_hash=$2`, userID, crypto.HashToken(token)); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE api_keys SET last_used_at=unixepoch() WHERE user_id=$1 AND token_hash=$2`, userID, crypto.HashToken(token)); err != nil {
 		return fmt.Errorf("storage: unable to update last used date for API key: %w", err)
 	}
 	return nil
@@ -57,7 +57,7 @@ func (s *Storage) APIKeys(userID int64) (model.APIKeys, error) {
 // CreateAPIKey inserts a new API key and returns it with its token, which is not stored and cannot be read again.
 func (s *Storage) CreateAPIKey(userID int64, description string) (*model.APIKey, error) {
 	apiKey := model.APIKey{Token: crypto.GenerateRandomStringHex(32)}
-	err := s.db.QueryRow(`
+	err := s.wdb.QueryRow(`
 		INSERT INTO api_keys (user_id, token_hash, description) VALUES ($1, $2, $3)
 		RETURNING `+apiKeyColumns,
 		userID, crypto.HashToken(apiKey.Token), description,
@@ -70,7 +70,7 @@ func (s *Storage) CreateAPIKey(userID int64, description string) (*model.APIKey,
 
 // DeleteAPIKey deletes an API Key.
 func (s *Storage) DeleteAPIKey(userID, keyID int64) error {
-	result, err := s.db.Exec(`DELETE FROM api_keys WHERE id=$1 AND user_id=$2`, keyID, userID)
+	result, err := s.wdb.Exec(`DELETE FROM api_keys WHERE id=$1 AND user_id=$2`, keyID, userID)
 	if err != nil {
 		return fmt.Errorf("storage: unable to delete this API Key: %w", err)
 	}

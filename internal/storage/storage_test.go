@@ -240,7 +240,7 @@ func TestFeedEntriesDedupAndRefresh(t *testing.T) {
 	if err := s.SetEntriesStatus(user.ID, []int64{first.ID}, model.EntryStatusRead); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, first.ID); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, first.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -394,7 +394,7 @@ func TestEntryQueryBuilder(t *testing.T) {
 		t.Fatal("WithoutContent returned content")
 	}
 
-	if _, err := s.db.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, e2.ID); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, e2.ID); err != nil {
 		t.Fatal(err)
 	}
 	code, created, err := s.EntryShareCode(user.ID, e2.ID)
@@ -415,7 +415,7 @@ func TestEntryQueryBuilder(t *testing.T) {
 	if changedAt() <= 1000 {
 		t.Fatal("sharing must update changed_at")
 	}
-	if _, err := s.db.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, e2.ID); err != nil {
+	if _, err := s.wdb.Exec(`UPDATE entries SET changed_at = 1000 WHERE id = $1`, e2.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.EntryShareCode(user.ID, e2.ID); err != nil || changedAt() != 1000 {
@@ -546,7 +546,7 @@ func TestArchiveAndFlushHistory(t *testing.T) {
 	feed := mustCreateFeed(t, s, user.ID, all.ID, "https://a.example/", oldRead, oldStarred, oldUnread, recentRead)
 	s.SetEntriesStatus(user.ID, []int64{oldRead.ID, oldStarred.ID, recentRead.ID}, model.EntryStatusRead)
 	s.SetEntriesStarredState(user.ID, []int64{oldStarred.ID}, true)
-	s.db.Exec(`UPDATE entries SET created_at = unixepoch() - 10 * 86400 WHERE id IN ($1, $2, $3)`, oldRead.ID, oldStarred.ID, oldUnread.ID)
+	s.wdb.Exec(`UPDATE entries SET created_at = unixepoch() - 10 * 86400 WHERE id IN ($1, $2, $3)`, oldRead.ID, oldStarred.ID, oldUnread.ID)
 
 	count, err := s.ArchiveEntries(model.EntryStatusRead, 5*24*time.Hour, 100)
 	if err != nil || count != 1 {
@@ -613,7 +613,7 @@ func TestWebSessions(t *testing.T) {
 
 	anonymous, _ := model.NewWebSession("", "")
 	s.CreateWebSession(anonymous)
-	s.db.Exec(`UPDATE web_sessions SET created_at = unixepoch() - 2 * 86400`)
+	s.wdb.Exec(`UPDATE web_sessions SET created_at = unixepoch() - 2 * 86400`)
 	if n, err := s.CleanOldWebSessions(30 * 24 * time.Hour); err != nil || n != 1 {
 		t.Fatal("CleanOldWebSessions", n, err)
 	}
@@ -734,10 +734,10 @@ func TestIconsAndBatch(t *testing.T) {
 		t.Fatal("CleanupOrphanIcons", n, err)
 	}
 
-	s.db.Exec(`UPDATE feeds SET next_check_at = unixepoch() - 60`)
+	s.wdb.Exec(`UPDATE feeds SET next_check_at = unixepoch() - 60`)
 	mustCreateFeed(t, s, user.ID, all.ID, "https://b.example/2")
 	mustCreateFeed(t, s, user.ID, all.ID, "https://c.example/1")
-	s.db.Exec(`UPDATE feeds SET next_check_at = unixepoch() - 30 WHERE feed_url <> 'https://b.example/1'`)
+	s.wdb.Exec(`UPDATE feeds SET next_check_at = unixepoch() - 30 WHERE feed_url <> 'https://b.example/1'`)
 	jobs, err := s.NewBatchBuilder().WithNextCheckExpired().WithoutDisabledFeeds().WithLimitPerHost(1).WithBatchSize(10).FetchJobs()
 	if err != nil || !slices.Equal(jobs.FeedURLs(), []string{"https://b.example/1", "https://c.example/1"}) {
 		t.Fatal("FetchJobs", jobs, err)
@@ -883,7 +883,7 @@ func TestRefreshFeedEntriesSkipsUnchangedEntries(t *testing.T) {
 	feed := mustCreateFeed(t, s, user.ID, category.ID, "https://example.org/feed", entry)
 
 	// sss: SQLite has no row version (xmin), so count writes with a trigger.
-	if _, err := s.db.Exec(`
+	if _, err := s.wdb.Exec(`
 		CREATE TABLE entry_writes (n INTEGER);
 		CREATE TRIGGER count_entry_writes AFTER UPDATE ON entries BEGIN INSERT INTO entry_writes VALUES (1); END`); err != nil {
 		t.Fatal(err)

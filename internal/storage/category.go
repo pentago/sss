@@ -150,7 +150,7 @@ func (s *Storage) CategoriesWithFeedCount(userID int64, sortOrder string) (model
 // CreateCategory creates a new category.
 func (s *Storage) CreateCategory(userID int64, request *model.CategoryCreationRequest) (*model.Category, error) {
 	var category model.Category
-	err := s.db.QueryRow(`
+	err := s.wdb.QueryRow(`
 		INSERT INTO categories (user_id, title, hide_globally) VALUES ($1, $2, $3)
 		RETURNING id, user_id, title, hide_globally`,
 		userID, request.Title, request.HideGlobally,
@@ -163,7 +163,7 @@ func (s *Storage) CreateCategory(userID int64, request *model.CategoryCreationRe
 
 // UpdateCategory updates an existing category.
 func (s *Storage) UpdateCategory(category *model.Category) error {
-	_, err := s.db.Exec(`UPDATE categories SET title=$1, hide_globally=$2 WHERE id=$3 AND user_id=$4`,
+	_, err := s.wdb.Exec(`UPDATE categories SET title=$1, hide_globally=$2 WHERE id=$3 AND user_id=$4`,
 		category.Title, category.HideGlobally, category.ID, category.UserID)
 	if err != nil {
 		return fmt.Errorf("storage: unable to update category: %w", err)
@@ -173,7 +173,7 @@ func (s *Storage) UpdateCategory(category *model.Category) error {
 
 // RemoveCategory deletes a category.
 func (s *Storage) RemoveCategory(userID, categoryID int64) error {
-	result, err := s.db.Exec(`DELETE FROM categories WHERE id=$1 AND user_id=$2`, categoryID, userID)
+	result, err := s.wdb.Exec(`DELETE FROM categories WHERE id=$1 AND user_id=$2`, categoryID, userID)
 	if err != nil {
 		return fmt.Errorf("storage: unable to remove this category: %w", err)
 	}
@@ -187,7 +187,7 @@ func (s *Storage) RemoveCategory(userID, categoryID int64) error {
 // reassigns affected feeds to Uncategorized, or the first remaining category by
 // title. It returns an error if the deletion would leave the user without any categories.
 func (s *Storage) RemoveAndReplaceCategoriesByName(userID int64, titles []string) error {
-	tx, err := s.db.Begin()
+	tx, err := s.wdb.Begin()
 	if err != nil {
 		return fmt.Errorf("storage: unable to begin transaction: %w", err)
 	}
