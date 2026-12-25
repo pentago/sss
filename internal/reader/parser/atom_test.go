@@ -266,8 +266,7 @@ func TestAtom(t *testing.T) {
 					t.Errorf("Incorrect number of entries, got: %d", len(feed.Entries))
 				}
 
-				// sss: gofeed entity-decodes text/* content instead of base64-decoding mode="base64".
-				if feed.Entries[0].Content != "PHA+U29tZSB0ZXh0LjwvcD4=" {
+				if feed.Entries[0].Content != "<p>Some text.</p>" {
 					t.Errorf("Incorrect entry content, got: %s", feed.Entries[0].Content)
 				}
 			},
